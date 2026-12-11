@@ -111,7 +111,7 @@ public sealed class ServiceMonitor : IDisposable
     {
         try
         {
-            var processes = Process.GetProcessesByName(Path.GetFileNameWithoutExtension(_serviceName));
+            var processes = Process.GetProcessesByName(_serviceName);
             if (processes.Length == 0)
                 return null;
 
@@ -170,16 +170,22 @@ public sealed class ServiceMonitor : IDisposable
     {
         AppLogger.Info("Monitor", "Stopping service...");
         Execute("stop");
-        KillProcesses();
+        // Give the service a chance to stop gracefully (finish in-flight sends) before killing it.
+        _ = Task.Run(() =>
+        {
+            if (!WaitForStopped(Constants.ServiceName))
+                KillProcesses();
+        });
     }
 
     public void RestartService()
     {
         AppLogger.Info("Monitor", "Restarting service...");
-        StopService();
-        _ = Task.Run(async () =>
+        Execute("stop");
+        _ = Task.Run(() =>
         {
-            await Task.Delay(2000);
+            if (!WaitForStopped(Constants.ServiceName))
+                KillProcesses();
             StartService();
         });
     }
@@ -188,11 +194,34 @@ public sealed class ServiceMonitor : IDisposable
     {
         AppLogger.Info("Monitor", "Restarting agent service...");
         ExecuteService(Constants.AgentServiceName, "stop");
-        _ = Task.Run(async () =>
+        _ = Task.Run(() =>
         {
-            await Task.Delay(2000);
+            WaitForStopped(Constants.AgentServiceName);
             ExecuteService(Constants.AgentServiceName, "start");
         });
+    }
+
+    /// <summary>
+    /// Waits for a service to reach Stopped. Returns true when it stopped (or is not installed),
+    /// false when it was still running after the timeout.
+    /// </summary>
+    private static bool WaitForStopped(string serviceName)
+    {
+        try
+        {
+            using var controller = new ServiceController(serviceName);
+            controller.WaitForStatus(ServiceControllerStatus.Stopped, TimeSpan.FromSeconds(30));
+            return true;
+        }
+        catch (System.ServiceProcess.TimeoutException)
+        {
+            return false;
+        }
+        catch
+        {
+            // Service not installed or not queryable; nothing to wait for.
+            return true;
+        }
     }
 
     public ServiceControllerStatus? GetServiceStatus(string serviceName)
@@ -248,9 +277,9 @@ public sealed class ServiceMonitor : IDisposable
     public void RestartNamedService(string serviceName)
     {
         StopNamedService(serviceName);
-        _ = Task.Run(async () =>
+        _ = Task.Run(() =>
         {
-            await Task.Delay(1500);
+            WaitForStopped(serviceName);
             StartNamedService(serviceName);
         });
     }
