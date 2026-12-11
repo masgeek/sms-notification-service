@@ -79,8 +79,8 @@
       },
       "Dapper": {
         "type": "Transitive",
-        "resolved": "2.1.79",
-        "contentHash": "8YijbzgTfmqmQOnVNorYM6K++pxqnW3nJ4aC1sRHzxUA2CcuoJ9gsTem3kgBnPRMc38zZHl4Esb6hAezXIEEuw=="
+        "resolved": "2.1.100",
+        "contentHash": "zKwgGfxkDIVLGU2WIsl57DwTgj17+fa5v0u2eiVMxU92GXN2fRIn2M8QMGtyGFrPSbVOYKgGFxAxEFL6CB9tTw=="
       },
       "LibGit2Sharp": {
         "type": "Transitive",
@@ -657,7 +657,7 @@
       "feesyncer.sms": {
         "type": "Project",
         "dependencies": {
-          "Dapper": "[2.1.79, )",
+          "Dapper": "[2.1.100, )",
           "FeeSyncer.Shared": "[1.0.0, )",
           "Microsoft.Data.SqlClient": "[7.1.2, )",
           "Microsoft.Extensions.Hosting": "[10.0.11, )",
