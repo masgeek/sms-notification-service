@@ -64,7 +64,15 @@ public sealed class NotificationProcessor
                     break;
                 }
 
-                await ProcessNotification(notification);
+                try
+                {
+                    await ProcessNotification(notification);
+                }
+                catch (Exception ex)
+                {
+                    // Keep going: one failed status write must not strand the rest of the batch.
+                    _logger.LogError(ex, "[Queue] Failed to process notification {Id}; continuing with the batch", notification.Id);
+                }
             }
         }
         catch (Exception ex)

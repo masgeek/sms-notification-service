@@ -10,7 +10,8 @@ public sealed class SqlDependencyListener : IDisposable
 
     private const int MaxReRegisterAttempts = 5;
     private volatile bool _registered;
-    private volatile bool _started;
+    private readonly object _startLock = new();
+    private bool _started;
 
     public bool IsRegistered => _registered;
 
@@ -22,20 +23,26 @@ public sealed class SqlDependencyListener : IDisposable
 
     public void Start()
     {
-        if (_started)
-            return;
+        lock (_startLock)
+        {
+            if (_started)
+                return;
 
-        SqlDependency.Start(_connectionString);
-        _started = true;
+            SqlDependency.Start(_connectionString);
+            _started = true;
+        }
     }
 
     public void Stop()
     {
-        if (!_started)
-            return;
+        lock (_startLock)
+        {
+            if (!_started)
+                return;
 
-        _started = false;
-        SqlDependency.Stop(_connectionString);
+            SqlDependency.Stop(_connectionString);
+            _started = false;
+        }
     }
 
     public void Dispose()
@@ -122,7 +129,9 @@ public sealed class SqlDependencyListener : IDisposable
                 _logger.LogDebug("[Listener] Subscription confirmation — Type: {Type}, Info: {Info}", e.Type, e.Info);
             }
 
-            if (!stoppingToken.IsCancellationRequested)
+            // A Subscribe-type event means the subscription itself failed (e.g. Service Broker
+            // disabled); re-registering immediately would spin, so leave it to the periodic sweep.
+            if (!stoppingToken.IsCancellationRequested && e.Type != SqlNotificationType.Subscribe)
             {
                 _ = EnsureRegisteredAsync(onChanges, stoppingToken);
             }
