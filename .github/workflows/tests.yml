@@ -35,7 +35,7 @@ jobs:
         if: steps.test-cache.outputs.cache-hit != 'true'
         uses: actions/setup-dotnet@v6
         with:
-          dotnet-version: "10.0.x"
+          dotnet-version: "11.0.x"
           cache: true
           cache-dependency-path: "**/packages.lock.json"
 
@@ -92,7 +92,7 @@ jobs:
       - name: Setup .NET SDK
         uses: actions/setup-dotnet@v6
         with:
-          dotnet-version: "10.0.x"
+          dotnet-version: "11.0.x"
           cache: true
           cache-dependency-path: "**/packages.lock.json"
 
@@ -120,7 +120,7 @@ jobs:
       - name: Setup .NET SDK
         uses: actions/setup-dotnet@v6
         with:
-          dotnet-version: "10.0.x"
+          dotnet-version: "11.0.x"
           cache: true
           cache-dependency-path: "**/packages.lock.json"
 
@@ -157,7 +157,7 @@ jobs:
            echo placeholder > build\console\FeeSyncer.Console.exe
 
       - name: Compile and validate
-        uses: Minionguyjpro/Inno-Setup-Action@v1.2.9
+        uses: Minionguyjpro/Inno-Setup-Action@v1.3.0
         with:
           path: installer/installer.iss
 
@@ -183,7 +183,7 @@ jobs:
            echo placeholder > build\console-framework\FeeSyncer.Console.exe
 
       - name: Compile and validate
-        uses: Minionguyjpro/Inno-Setup-Action@v1.2.9
+        uses: Minionguyjpro/Inno-Setup-Action@v1.3.0
         with:
           path: installer/installer-framework.iss
 
