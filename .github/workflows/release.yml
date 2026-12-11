@@ -27,7 +27,7 @@ jobs:
     timeout-minutes: 5
     if: >
       github.event_name == 'push' ||
-      github.event_name == 'workflow_dispatch' ||
+      (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main') ||
       github.event.workflow_run.conclusion == 'success'
     outputs:
       version: ${{ steps.tag_version.outputs.version }}
@@ -48,14 +48,19 @@ jobs:
           create_annotated_tag: true
 
       - name: Debug tag outputs
+        # Values are passed through env, never interpolated into the script: the changelog
+        # is built from commit messages and must be treated as untrusted input.
+        env:
+          TAG_VERSION: ${{ steps.tag_version.outputs.version }}
+          TAG_NEW: ${{ steps.tag_version.outputs.new_tag }}
+          TAG_PREVIOUS: ${{ steps.tag_version.outputs.previous_tag }}
+          TAG_CHANGELOG: ${{ steps.tag_version.outputs.changelog }}
         run: |
           echo "=== Tag Action Outputs ==="
-          echo "version=${{ steps.tag_version.outputs.version }}"
-          echo "new_tag=${{ steps.tag_version.outputs.new_tag }}"
-          echo "changelog=${{ steps.tag_version.outputs.changelog }}"
-          echo "previous_tag=${{ steps.tag_version.outputs.previous_tag }}"
-          echo "=== All Outputs ==="
-          echo '${{ toJSON(steps.tag_version.outputs) }}'
+          echo "version=$TAG_VERSION"
+          echo "new_tag=$TAG_NEW"
+          echo "previous_tag=$TAG_PREVIOUS"
+          echo "changelog=$TAG_CHANGELOG"
 
   build:
     name: Build and Package
@@ -69,7 +74,7 @@ jobs:
       - name: Setup .NET SDK
         uses: actions/setup-dotnet@v6
         with:
-          dotnet-version: "11.0.x"
+          dotnet-version: "10.0.x"
           cache: true
           cache-dependency-path: "**/packages.lock.json"
 
