@@ -14,6 +14,10 @@ internal sealed class SchoolIntegrationWorker(
     IOptions<AgentOptions> options,
     ILogger<SchoolIntegrationWorker> logger) : BackgroundService
 {
+    private static readonly TimeSpan PersistentFailureDelay = TimeSpan.FromMinutes(5);
+    private static readonly TimeSpan MaxRetryAfter = TimeSpan.FromHours(1);
+    private const int MaxConsecutiveRenewalFailures = 3;
+
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
         logger.LogInformation(
@@ -26,6 +30,8 @@ internal sealed class SchoolIntegrationWorker(
         var longPollSeconds = options.Value.LongPollSeconds;
         var transientFailures = 0;
 
+        try
+        {
         while (!stoppingToken.IsCancellationRequested)
         {
             SyncWork? work = null;
@@ -45,19 +51,26 @@ internal sealed class SchoolIntegrationWorker(
                     mqttEvents.Publish("heartbeat", status: "accepted");
                 }
 
+                var leaseStartedAt = DateTimeOffset.UtcNow;
                 work = await gateway.LeaseAsync(longPollSeconds, stoppingToken);
-                transientFailures = 0;
                 if (work is null)
                 {
+                    transientFailures = 0;
                     if (longPollSeconds == 0)
                     {
                         await WaitForNextWorkAsync(workPollSeconds, stoppingToken);
+                    }
+                    else if (DateTimeOffset.UtcNow - leaseStartedAt < TimeSpan.FromSeconds(1))
+                    {
+                        // A long poll that returns immediately must not turn into a hot loop.
+                        await WaitForNextWorkAsync(1, stoppingToken);
                     }
                     continue;
                 }
 
                 mqttEvents.Publish("progress", status: "active", operation: work.Operation, stage: "preparing");
                 await ExecuteWorkAsync(work, stoppingToken);
+                transientFailures = 0;
                 mqttEvents.Publish("progress", status: "idle", stage: "reported");
             }
             catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
@@ -67,24 +80,34 @@ internal sealed class SchoolIntegrationWorker(
             catch (AgentAuthenticationException exception)
             {
                 PublishInterruptedWork(work);
-                logger.LogCritical(exception, "Agent authentication failed; stopping work polling until the service is re-enrolled.");
-                break;
+                logger.LogCritical(
+                    exception,
+                    "Agent authentication failed; retrying in {RetryDelayMinutes} minutes. Re-enroll the agent if this persists.",
+                    PersistentFailureDelay.TotalMinutes);
+                await Task.Delay(PersistentFailureDelay, stoppingToken);
             }
             catch (AgentProtocolException exception)
             {
                 PublishInterruptedWork(work);
-                logger.LogCritical(exception, "Agent protocol configuration is incompatible with the gateway; stopping work polling.");
-                break;
+                logger.LogCritical(
+                    exception,
+                    "Agent protocol configuration is incompatible with the gateway; retrying in {RetryDelayMinutes} minutes.",
+                    PersistentFailureDelay.TotalMinutes);
+                await Task.Delay(PersistentFailureDelay, stoppingToken);
             }
             catch (AgentLeaseLostException exception)
             {
                 logger.LogWarning(exception, "Discarding stale lease for job {JobId}; polling for authoritative work.", work?.JobId ?? "none");
                 mqttEvents.Publish("progress", status: "lease_lost", operation: work?.Operation, stage: "reconciling");
+                transientFailures++;
+                await Task.Delay(TransientFailureDelay(transientFailures), stoppingToken);
             }
             catch (AgentRateLimitException exception)
             {
                 PublishInterruptedWork(work);
-                var retryAfter = exception.RetryAfter > TimeSpan.Zero ? exception.RetryAfter : TimeSpan.FromSeconds(30);
+                var retryAfter = exception.RetryAfter > TimeSpan.Zero
+                    ? TimeSpan.FromTicks(Math.Min(exception.RetryAfter.Ticks, MaxRetryAfter.Ticks))
+                    : TimeSpan.FromSeconds(30);
                 logger.LogWarning("Agent gateway rate limit reached; polling resumes in {RetryAfterSeconds} seconds.", retryAfter.TotalSeconds);
                 await Task.Delay(retryAfter, stoppingToken);
             }
@@ -142,6 +165,12 @@ internal sealed class SchoolIntegrationWorker(
 
                 await Task.Delay(TimeSpan.FromSeconds(options.Value.IdleDelaySeconds), stoppingToken);
             }
+        }
+
+        }
+        catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
+        {
+            // Shutdown requested while sleeping in a retry delay.
         }
 
         logger.LogInformation("School integration worker stopped.");
@@ -212,10 +241,30 @@ internal sealed class SchoolIntegrationWorker(
     private async Task RenewLeaseLoopAsync(SyncWork work, CancellationToken cancellationToken)
     {
         var interval = TimeSpan.FromSeconds(Math.Max(5, options.Value.LeaseRenewalSeconds));
+        var consecutiveFailures = 0;
         while (!cancellationToken.IsCancellationRequested)
         {
             await Task.Delay(interval, cancellationToken);
-            await gateway.RenewLeaseAsync(work, cancellationToken);
+            try
+            {
+                await gateway.RenewLeaseAsync(work, cancellationToken);
+                consecutiveFailures = 0;
+            }
+            catch (Exception exception) when (
+                !cancellationToken.IsCancellationRequested
+                && consecutiveFailures + 1 < MaxConsecutiveRenewalFailures
+                && (exception is HttpRequestException || exception is OperationCanceledException))
+            {
+                // A single timeout or 5xx should not abandon a long-running job; the lease
+                // is still valid until it expires. Lease-lost and auth errors still propagate.
+                consecutiveFailures++;
+                logger.LogWarning(
+                    exception,
+                    "Lease renewal for job {JobId} failed ({Failures}/{Max}); retrying.",
+                    work.JobId,
+                    consecutiveFailures,
+                    MaxConsecutiveRenewalFailures);
+            }
         }
     }
 
