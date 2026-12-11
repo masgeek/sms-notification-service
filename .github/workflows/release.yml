@@ -27,7 +27,7 @@ jobs:
     timeout-minutes: 5
     if: >
       github.event_name == 'push' ||
-      github.event_name == 'workflow_dispatch' ||
+      (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main') ||
       github.event.workflow_run.conclusion == 'success'
     outputs:
       version: ${{ steps.tag_version.outputs.version }}
