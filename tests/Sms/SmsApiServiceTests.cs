@@ -102,6 +102,25 @@ public class SmsApiServiceTests
         result.ErrorMessage.Should().Be("Connection refused");
     }
 
+    [Theory]
+    [InlineData(HttpStatusCode.Unauthorized)]
+    [InlineData(HttpStatusCode.Forbidden)]
+    public async Task SendAsync_AuthFailure_IsRetryable(HttpStatusCode statusCode)
+    {
+        var handler = new Mock<HttpMessageHandler>();
+        handler.Protected()
+            .Setup<Task<HttpResponseMessage>>("SendAsync",
+                ItExpr.IsAny<HttpRequestMessage>(),
+                ItExpr.IsAny<CancellationToken>())
+            .ReturnsAsync(new HttpResponseMessage(statusCode));
+
+        var service = CreateService(handler.Object);
+        var result = await service.SendAsync(CreateNotification());
+
+        result.Success.Should().BeFalse();
+        result.Retryable.Should().BeTrue();
+    }
+
     [Fact]
     public async Task SendAsync_TooManyRequests_IsRetryable()
     {
