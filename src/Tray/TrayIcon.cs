@@ -57,7 +57,7 @@ internal sealed class TrayIcon : IDisposable
 
         Application.Current.Dispatcher.Invoke(() =>
         {
-            _icon.Icon = CreateIcon(info.Status);
+            SetIcon(info.Status);
             _icon.ToolTipText = $"FeeSyncer.Sms — {StatusHelper.FormatStatus(info.Status)} (v{info.Version})";
 
             var previous = _lastNotifiedStatus;
@@ -85,7 +85,15 @@ internal sealed class TrayIcon : IDisposable
         });
     }
 
-    private void UpdateIcon() => _icon.Icon = CreateIcon(_monitor.Current.Status);
+    private void UpdateIcon() => SetIcon(_monitor.Current.Status);
+
+    private void SetIcon(ServiceControllerStatus status)
+    {
+        var previous = _icon.Icon;
+        _icon.Icon = CreateIcon(status);
+        // Each icon owns a native handle; release the one we just replaced.
+        previous?.Dispose();
+    }
 
     private void ShowStatusWindow()
     {

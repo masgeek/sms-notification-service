@@ -217,10 +217,15 @@ public sealed class ServiceMonitor : IDisposable
         {
             return false;
         }
-        catch
+        catch (InvalidOperationException)
         {
-            // Service not installed or not queryable; nothing to wait for.
+            // Service not installed; nothing to wait for.
             return true;
+        }
+        catch (Exception ex)
+        {
+            AppLogger.Warn("Monitor", $"Could not wait for {serviceName} to stop: {ex.Message}");
+            return false;
         }
     }
 
