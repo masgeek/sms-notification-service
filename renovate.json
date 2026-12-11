@@ -1,6 +1,77 @@
+
 {
   "$schema": "https://docs.renovatebot.com/renovate-schema.json",
   "extends": [
     "config:recommended"
-  ]
+  ],
+  "timezone": "Africa/Nairobi",
+  "schedule": [
+    "before 6am on Monday"
+  ],
+  "prConcurrentLimit": 5,
+  "rangeStrategy": "bump",
+  "labels": [
+    "dependencies"
+  ],
+  "packageRules": [
+    {
+      "description": "Group all NuGet patch updates",
+      "matchManagers": [
+        "nuget"
+      ],
+      "matchUpdateTypes": [
+        "patch"
+      ],
+      "groupName": "NuGet patch updates",
+      "automerge": true,
+      "automergeType": "pr"
+    },
+    {
+      "description": "Group all NuGet minor updates",
+      "matchManagers": [
+        "nuget"
+      ],
+      "matchUpdateTypes": [
+        "minor"
+      ],
+      "groupName": "NuGet minor updates",
+      "automerge": true,
+      "automergeType": "pr"
+    },
+    {
+      "description": "Keep major NuGet updates grouped for manual review",
+      "matchManagers": [
+        "nuget"
+      ],
+      "matchUpdateTypes": [
+        "major"
+      ],
+      "groupName": "NuGet major updates",
+      "automerge": false
+    },
+    {
+      "description": "Group .NET SDK updates",
+      "matchManagers": [
+        "dotnet-version"
+      ],
+      "groupName": ".NET SDK updates",
+      "automerge": false
+    },
+    {
+      "description": "Group GitHub Actions updates",
+      "matchManagers": [
+        "github-actions"
+      ],
+      "groupName": "GitHub Actions updates",
+      "matchUpdateTypes": [
+        "minor",
+        "patch"
+      ],
+      "automerge": true,
+      "automergeType": "pr"
+    }
+  ],
+  "platformAutomerge": true,
+  "automergeStrategy": "squash",
+  "minimumReleaseAge": "3 days"
 }
