@@ -24,11 +24,11 @@ public sealed class SmsApiService : ISmsSender
     private readonly int _retryBackoffSeconds;
 
     /// <summary>
-    /// 5xx and 408 (request timeout) are treated as transient/retryable.
+    /// 5xx, 408 (request timeout) and 429 (rate limited) are treated as transient/retryable.
     /// Other 4xx responses indicate a bad request (invalid phone number, malformed
     /// payload, auth failure) that will not succeed on retry.
     /// </summary>
-    private static bool IsTransient(int statusCode) => statusCode is 408 or >= 500;
+    private static bool IsTransient(int statusCode) => statusCode is 408 or 429 or >= 500;
 
     public SmsApiService(ILogger<SmsApiService> logger, IHttpClientFactory httpClientFactory,
         IOptions<SmsServiceOptions> options)

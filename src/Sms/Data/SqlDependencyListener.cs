@@ -10,6 +10,7 @@ public sealed class SqlDependencyListener : IDisposable
 
     private const int MaxReRegisterAttempts = 5;
     private volatile bool _registered;
+    private volatile bool _started;
 
     public bool IsRegistered => _registered;
 
@@ -21,11 +22,19 @@ public sealed class SqlDependencyListener : IDisposable
 
     public void Start()
     {
+        if (_started)
+            return;
+
         SqlDependency.Start(_connectionString);
+        _started = true;
     }
 
     public void Stop()
     {
+        if (!_started)
+            return;
+
+        _started = false;
         SqlDependency.Stop(_connectionString);
     }
 
@@ -66,6 +75,8 @@ public sealed class SqlDependencyListener : IDisposable
         {
             try
             {
+                // Idempotent; retried here so a failed start (e.g. SQL Server down at boot) recovers.
+                Start();
                 RegisterQuery(onChanges, stoppingToken);
                 return;
             }
@@ -117,7 +128,17 @@ public sealed class SqlDependencyListener : IDisposable
             }
         };
 
-        command.ExecuteReader();
+        // Mark registered before executing: the notification can fire as soon as the
+        // command runs, and OnChange must be able to clear the flag afterwards.
         _registered = true;
+        try
+        {
+            using var reader = command.ExecuteReader();
+        }
+        catch
+        {
+            _registered = false;
+            throw;
+        }
     }
 }

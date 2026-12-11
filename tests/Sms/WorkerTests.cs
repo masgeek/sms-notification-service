@@ -107,4 +107,22 @@ public class NotificationProcessorTests
         _smsSenderMock.Verify(s => s.SendAsync(It.IsAny<SmsNotification>()), Times.Exactly(3));
         _repositoryMock.Verify(r => r.UpdateStatusAsync(It.IsAny<long>(), NotificationStatus.PROCESSED), Times.Exactly(3));
     }
+
+    [Fact]
+    public async Task ProcessPending_StatusUpdateFailsOnce_RetriesUpdateWithoutResending()
+    {
+        var notification = new SmsNotification { Id = 20, PhoneNumber = "0712345678" };
+        _repositoryMock.Setup(r => r.GetPendingAsync())
+            .ReturnsAsync(new List<SmsNotification> { notification });
+        _smsSenderMock.Setup(s => s.SendAsync(notification)).ReturnsAsync(SendResult.Ok());
+        _repositoryMock.SetupSequence(r => r.UpdateStatusAsync(20, NotificationStatus.PROCESSED))
+            .ThrowsAsync(new InvalidOperationException("deadlock"))
+            .Returns(Task.CompletedTask);
+
+        var processor = CreateProcessor();
+        await processor.ProcessPendingAsync(CancellationToken.None);
+
+        _smsSenderMock.Verify(s => s.SendAsync(notification), Times.Once);
+        _repositoryMock.Verify(r => r.UpdateStatusAsync(20, NotificationStatus.PROCESSED), Times.Exactly(2));
+    }
 }

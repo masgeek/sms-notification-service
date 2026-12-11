@@ -103,6 +103,26 @@ public class SmsApiServiceTests
     }
 
     [Fact]
+    public async Task SendAsync_TooManyRequests_IsRetryable()
+    {
+        var handler = new Mock<HttpMessageHandler>();
+        handler.Protected()
+            .Setup<Task<HttpResponseMessage>>("SendAsync",
+                ItExpr.IsAny<HttpRequestMessage>(),
+                ItExpr.IsAny<CancellationToken>())
+            .ReturnsAsync(new HttpResponseMessage(HttpStatusCode.TooManyRequests)
+            {
+                Content = new StringContent("{\"error\":\"rate limited\"}")
+            });
+
+        var service = CreateService(handler.Object);
+        var result = await service.SendAsync(CreateNotification());
+
+        result.Success.Should().BeFalse();
+        result.Retryable.Should().BeTrue();
+    }
+
+    [Fact]
     public async Task SendAsync_ServerError_ReturnsNonRetryableFor4xx()
     {
         var handler = new Mock<HttpMessageHandler>();
