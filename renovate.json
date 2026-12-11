@@ -13,9 +13,14 @@
   "labels": [
     "dependencies"
   ],
+  "rebaseWhen": "behind-base-branch",
+  "rebaseLabel": "rebase",
+  "platformAutomerge": true,
+  "automergeStrategy": "merge",
+  "minimumReleaseAge": "3 days",
   "packageRules": [
     {
-      "description": "Group all NuGet patch updates",
+      "description": "Group and automerge NuGet patch updates",
       "matchManagers": [
         "nuget"
       ],
@@ -27,7 +32,7 @@
       "automergeType": "pr"
     },
     {
-      "description": "Group all NuGet minor updates",
+      "description": "Group and automerge NuGet minor updates",
       "matchManagers": [
         "nuget"
       ],
@@ -39,7 +44,7 @@
       "automergeType": "pr"
     },
     {
-      "description": "Keep major NuGet updates grouped for manual review",
+      "description": "Group major NuGet updates for manual review",
       "matchManagers": [
         "nuget"
       ],
@@ -58,20 +63,27 @@
       "automerge": false
     },
     {
-      "description": "Group GitHub Actions updates",
+      "description": "Group and automerge GitHub Actions patch/minor updates",
       "matchManagers": [
         "github-actions"
       ],
-      "groupName": "GitHub Actions updates",
       "matchUpdateTypes": [
-        "minor",
-        "patch"
+        "patch",
+        "minor"
       ],
+      "groupName": "GitHub Actions updates",
       "automerge": true,
       "automergeType": "pr"
+    },
+    {
+      "description": "Keep major GitHub Actions updates manual",
+      "matchManagers": [
+        "github-actions"
+      ],
+      "matchUpdateTypes": [
+        "major"
+      ],
+      "automerge": false
     }
-  ],
-  "platformAutomerge": true,
-  "automergeStrategy": "squash",
-  "minimumReleaseAge": "3 days"
+  ]
 }
