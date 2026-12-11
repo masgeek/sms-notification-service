@@ -146,7 +146,7 @@ internal sealed class MqttAgentConnection(
         var offlinePresence = SerializePresence("offline");
         var clientOptions = new MqttClientOptionsBuilder()
             .WithClientId(clientId)
-            .WithWebSocketServer(webSocket => webSocket.WithUri(brokerUri.ToString()))
+            .WithWebSocketServer(webSocket => webSocket.WithUri(brokerUri.AbsoluteUri))
             .WithCredentials(
                 string.IsNullOrWhiteSpace(agentOptions.MqttUsername) ? agentOptions.AgentToken : agentOptions.MqttUsername,
                 agentOptions.MqttPassword)

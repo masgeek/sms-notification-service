@@ -26,9 +26,15 @@ internal sealed class FeeProcessorUpdateWorker(IOptions<AgentOptions> options) :
             var interval = FeeProcessorInterval.TryParse(settings.FeeProcessorUpdateInterval, out var parsed)
                 ? parsed
                 : TimeSpan.FromHours(Math.Max(1, settings.FeeProcessorUpdateIntervalHours));
-            // Task.Delay rejects delays above ~49.7 days.
-            var maxDelay = TimeSpan.FromDays(30);
-            await Task.Delay(interval > maxDelay ? maxDelay : interval, stoppingToken);
+            // Task.Delay rejects delays above ~49.7 days, so wait out long intervals in chunks.
+            var maxChunk = TimeSpan.FromDays(30);
+            var remaining = interval;
+            while (remaining > TimeSpan.Zero)
+            {
+                var chunk = remaining > maxChunk ? maxChunk : remaining;
+                await Task.Delay(chunk, stoppingToken);
+                remaining -= chunk;
+            }
         }
     }
 

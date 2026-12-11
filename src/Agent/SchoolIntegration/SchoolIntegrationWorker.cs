@@ -30,6 +30,8 @@ internal sealed class SchoolIntegrationWorker(
         var longPollSeconds = options.Value.LongPollSeconds;
         var transientFailures = 0;
 
+        try
+        {
         while (!stoppingToken.IsCancellationRequested)
         {
             SyncWork? work = null;
@@ -163,6 +165,12 @@ internal sealed class SchoolIntegrationWorker(
 
                 await Task.Delay(TimeSpan.FromSeconds(options.Value.IdleDelaySeconds), stoppingToken);
             }
+        }
+
+        }
+        catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
+        {
+            // Shutdown requested while sleeping in a retry delay.
         }
 
         logger.LogInformation("School integration worker stopped.");
