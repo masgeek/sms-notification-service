@@ -18,7 +18,7 @@
 
   <ItemGroup>
 
-    <PackageReference Include="Dapper" Version="2.1.79" />
+    <PackageReference Include="Dapper" Version="2.1.100" />
 
     <PackageReference Include="Microsoft.Data.SqlClient" Version="7.1.2" />
 
@@ -26,9 +26,9 @@
 
     <PackageReference Include="MQTTnet" Version="5.2.0.1603" />
 
-    <PackageReference Include="System.ServiceProcess.ServiceController" Version="10.0.11" />
+    <PackageReference Include="System.ServiceProcess.ServiceController" Version="11.0.1" />
 
-    <PackageReference Include="Microsoft.Extensions.Configuration.Json" Version="10.0.11" />
+    <PackageReference Include="Microsoft.Extensions.Configuration.Json" Version="11.0.1" />
   </ItemGroup>
 
   <ItemGroup>

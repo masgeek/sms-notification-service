@@ -1,6 +1,89 @@
+
 {
   "$schema": "https://docs.renovatebot.com/renovate-schema.json",
   "extends": [
     "config:recommended"
+  ],
+  "timezone": "Africa/Nairobi",
+  "schedule": [
+    "before 6am on Monday"
+  ],
+  "prConcurrentLimit": 5,
+  "rangeStrategy": "bump",
+  "labels": [
+    "dependencies"
+  ],
+  "rebaseWhen": "behind-base-branch",
+  "rebaseLabel": "rebase",
+  "platformAutomerge": true,
+  "automergeStrategy": "merge",
+  "minimumReleaseAge": "3 days",
+  "packageRules": [
+    {
+      "description": "Group and automerge NuGet patch updates",
+      "matchManagers": [
+        "nuget"
+      ],
+      "matchUpdateTypes": [
+        "patch"
+      ],
+      "groupName": "NuGet patch updates",
+      "automerge": true,
+      "automergeType": "pr"
+    },
+    {
+      "description": "Group and automerge NuGet minor updates",
+      "matchManagers": [
+        "nuget"
+      ],
+      "matchUpdateTypes": [
+        "minor"
+      ],
+      "groupName": "NuGet minor updates",
+      "automerge": true,
+      "automergeType": "pr"
+    },
+    {
+      "description": "Group major NuGet updates for manual review",
+      "matchManagers": [
+        "nuget"
+      ],
+      "matchUpdateTypes": [
+        "major"
+      ],
+      "groupName": "NuGet major updates",
+      "automerge": false
+    },
+    {
+      "description": "Group .NET SDK updates",
+      "matchManagers": [
+        "dotnet-version"
+      ],
+      "groupName": ".NET SDK updates",
+      "automerge": false
+    },
+    {
+      "description": "Group and automerge GitHub Actions patch/minor updates",
+      "matchManagers": [
+        "github-actions"
+      ],
+      "matchUpdateTypes": [
+        "patch",
+        "minor"
+      ],
+      "groupName": "GitHub Actions updates",
+      "automerge": true,
+      "automergeType": "pr"
+    },
+    {
+      "description": "Keep major GitHub Actions updates manual",
+      "matchManagers": [
+        "github-actions"
+      ],
+      "matchUpdateTypes": [
+        "major"
+      ],
+      "automerge": false
+    }
   ]
 }
