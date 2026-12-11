@@ -1,0 +1,77 @@
+
+name: Refresh stale Renovate PRs
+
+on:
+  schedule:
+    # Every Monday at 03:00 UTC
+    - cron: "0 3 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pull-requests: write
+  issues: write
+
+jobs:
+  refresh:
+    name: Refresh stale Renovate PRs
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Rebase Renovate PRs older than 60 days
+        uses: actions/github-script@v7
+        with:
+          script: |
+            const days = 60;
+            const label = 'rebase';
+            const cutoff = Date.now() - days * 24 * 60 * 60 * 1000;
+
+            const { owner, repo } = context.repo;
+
+            // Ensure the rebase label exists
+            const labels = await github.rest.issues.listLabelsForRepo({
+              owner,
+              repo,
+              per_page: 100
+            });
+
+            if (!labels.data.some(l => l.name === label)) {
+              await github.rest.issues.createLabel({
+                owner,
+                repo,
+                name: label,
+                color: 'ededed',
+                description: 'Request Renovate to rebase this PR'
+              });
+            }
+
+            // Fetch all open PRs
+            const prs = await github.paginate(
+              github.rest.pulls.list,
+              {
+                owner,
+                repo,
+                state: 'open',
+                per_page: 100
+              }
+            );
+
+            const stalePRs = prs.filter(pr =>
+              pr.user.login === 'renovate[bot]' &&
+              new Date(pr.created_at).getTime() < cutoff &&
+              !pr.labels.some(l => l.name === label)
+            );
+
+            console.log(`Found ${stalePRs.length} stale Renovate PRs`);
+
+            for (const pr of stalePRs) {
+              await github.rest.issues.addLabels({
+                owner,
+                repo,
+                issue_number: pr.number,
+                labels: [label]
+              });
+
+              console.log(`Triggered rebase for PR #${pr.number}`);
+            }
+
