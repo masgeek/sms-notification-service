@@ -32,140 +32,140 @@ internal sealed class SchoolIntegrationWorker(
 
         try
         {
-        while (!stoppingToken.IsCancellationRequested)
-        {
-            SyncWork? work = null;
-
-            try
+            while (!stoppingToken.IsCancellationRequested)
             {
-                if (DateTimeOffset.UtcNow >= nextHeartbeat)
-                {
-                    var heartbeat = await gateway.HeartbeatAsync(new AgentHeartbeat(
-                        VersionHelper.GetCurrentVersion(),
-                        ["students.snapshot.v1", "fees.snapshot.v1", "payments.record.v1"],
-                        [$"{adapter.Id}:{adapter.Version}"]), stoppingToken);
-                    workPollSeconds = Math.Clamp(heartbeat.WorkPollSeconds, 1, 300);
-                    var maxLongPoll = Math.Max(0, Math.Min(55, options.Value.RequestTimeoutSeconds - 5));
-                    longPollSeconds = Math.Clamp(heartbeat.LongPollMaxSeconds, 0, maxLongPoll);
-                    nextHeartbeat = DateTimeOffset.UtcNow.AddSeconds(options.Value.HeartbeatSeconds);
-                    mqttEvents.Publish("heartbeat", status: "accepted");
-                }
+                SyncWork? work = null;
 
-                var leaseStartedAt = DateTimeOffset.UtcNow;
-                work = await gateway.LeaseAsync(longPollSeconds, stoppingToken);
-                if (work is null)
+                try
                 {
+                    if (DateTimeOffset.UtcNow >= nextHeartbeat)
+                    {
+                        var heartbeat = await gateway.HeartbeatAsync(new AgentHeartbeat(
+                            VersionHelper.GetCurrentVersion(),
+                            ["students.snapshot.v1", "fees.snapshot.v1", "payments.record.v1"],
+                            [$"{adapter.Id}:{adapter.Version}"]), stoppingToken);
+                        workPollSeconds = Math.Clamp(heartbeat.WorkPollSeconds, 1, 300);
+                        var maxLongPoll = Math.Max(0, Math.Min(55, options.Value.RequestTimeoutSeconds - 5));
+                        longPollSeconds = Math.Clamp(heartbeat.LongPollMaxSeconds, 0, maxLongPoll);
+                        nextHeartbeat = DateTimeOffset.UtcNow.AddSeconds(options.Value.HeartbeatSeconds);
+                        mqttEvents.Publish("heartbeat", status: "accepted");
+                    }
+
+                    var leaseStartedAt = DateTimeOffset.UtcNow;
+                    work = await gateway.LeaseAsync(longPollSeconds, stoppingToken);
+                    if (work is null)
+                    {
+                        transientFailures = 0;
+                        if (longPollSeconds == 0)
+                        {
+                            await WaitForNextWorkAsync(workPollSeconds, stoppingToken);
+                        }
+                        else if (DateTimeOffset.UtcNow - leaseStartedAt < TimeSpan.FromSeconds(1))
+                        {
+                            // A long poll that returns immediately must not turn into a hot loop.
+                            await WaitForNextWorkAsync(1, stoppingToken);
+                        }
+                        continue;
+                    }
+
+                    mqttEvents.Publish("progress", status: "active", operation: work.Operation, stage: "preparing");
+                    await ExecuteWorkAsync(work, stoppingToken);
                     transientFailures = 0;
-                    if (longPollSeconds == 0)
-                    {
-                        await WaitForNextWorkAsync(workPollSeconds, stoppingToken);
-                    }
-                    else if (DateTimeOffset.UtcNow - leaseStartedAt < TimeSpan.FromSeconds(1))
-                    {
-                        // A long poll that returns immediately must not turn into a hot loop.
-                        await WaitForNextWorkAsync(1, stoppingToken);
-                    }
-                    continue;
+                    mqttEvents.Publish("progress", status: "idle", stage: "reported");
                 }
-
-                mqttEvents.Publish("progress", status: "active", operation: work.Operation, stage: "preparing");
-                await ExecuteWorkAsync(work, stoppingToken);
-                transientFailures = 0;
-                mqttEvents.Publish("progress", status: "idle", stage: "reported");
-            }
-            catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
-            {
-                break;
-            }
-            catch (AgentAuthenticationException exception)
-            {
-                PublishInterruptedWork(work);
-                logger.LogCritical(
-                    exception,
-                    "Agent authentication failed; retrying in {RetryDelayMinutes} minutes. Re-enroll the agent if this persists.",
-                    PersistentFailureDelay.TotalMinutes);
-                await Task.Delay(PersistentFailureDelay, stoppingToken);
-            }
-            catch (AgentProtocolException exception)
-            {
-                PublishInterruptedWork(work);
-                logger.LogCritical(
-                    exception,
-                    "Agent protocol configuration is incompatible with the gateway; retrying in {RetryDelayMinutes} minutes.",
-                    PersistentFailureDelay.TotalMinutes);
-                await Task.Delay(PersistentFailureDelay, stoppingToken);
-            }
-            catch (AgentLeaseLostException exception)
-            {
-                logger.LogWarning(exception, "Discarding stale lease for job {JobId}; polling for authoritative work.", work?.JobId ?? "none");
-                mqttEvents.Publish("progress", status: "lease_lost", operation: work?.Operation, stage: "reconciling");
-                transientFailures++;
-                await Task.Delay(TransientFailureDelay(transientFailures), stoppingToken);
-            }
-            catch (AgentRateLimitException exception)
-            {
-                PublishInterruptedWork(work);
-                var retryAfter = exception.RetryAfter > TimeSpan.Zero
-                    ? TimeSpan.FromTicks(Math.Min(exception.RetryAfter.Ticks, MaxRetryAfter.Ticks))
-                    : TimeSpan.FromSeconds(30);
-                logger.LogWarning("Agent gateway rate limit reached; polling resumes in {RetryAfterSeconds} seconds.", retryAfter.TotalSeconds);
-                await Task.Delay(retryAfter, stoppingToken);
-            }
-            catch (HttpRequestException exception)
-            {
-                PublishInterruptedWork(work);
-                transientFailures++;
-                var delay = TransientFailureDelay(transientFailures);
-                logger.LogWarning(
-                    exception,
-                    "Agent gateway request failed; polling resumes in {RetryDelaySeconds} seconds. CorrelationId={CorrelationId}",
-                    delay.TotalSeconds,
-                    gateway.LastRequestId ?? "none");
-                await Task.Delay(delay, stoppingToken);
-            }
-            catch (OperationCanceledException exception)
-            {
-                PublishInterruptedWork(work);
-                transientFailures++;
-                var delay = TransientFailureDelay(transientFailures);
-                logger.LogWarning(
-                    exception,
-                    "Agent gateway request timed out; polling resumes in {RetryDelaySeconds} seconds. CorrelationId={CorrelationId}",
-                    delay.TotalSeconds,
-                    gateway.LastRequestId ?? "none");
-                await Task.Delay(delay, stoppingToken);
-            }
-            catch (Exception exception)
-            {
-                logger.LogError(
-                    exception,
-                    "Agent loop failed for {Operation} job {JobId}; no record payload was logged. CorrelationId={CorrelationId}",
-                    work?.Operation ?? "unknown",
-                    work?.JobId ?? "none",
-                    gateway.LastRequestId ?? "none");
-
-                if (work is not null)
+                catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
                 {
-                    try
-                    {
-                        var failureCode = exception is SchoolApiException schoolApiException
-                            ? schoolApiException.FailureCode
-                            : exception is AgentRequestRejectedException requestException
-                                ? requestException.FailureCode
-                            : "SYNC_FAILED";
-                        await gateway.FailAsync(work, failureCode, stoppingToken);
-                        mqttEvents.Publish("progress", status: "idle", stage: "failure_reported");
-                    }
-                    catch (Exception failureException)
-                    {
-                        PublishInterruptedWork(work);
-                        logger.LogError(failureException, "Could not report failure for job {JobId}.", work.JobId);
-                    }
+                    break;
                 }
+                catch (AgentAuthenticationException exception)
+                {
+                    PublishInterruptedWork(work);
+                    logger.LogCritical(
+                        exception,
+                        "Agent authentication failed; retrying in {RetryDelayMinutes} minutes. Re-enroll the agent if this persists.",
+                        PersistentFailureDelay.TotalMinutes);
+                    await Task.Delay(PersistentFailureDelay, stoppingToken);
+                }
+                catch (AgentProtocolException exception)
+                {
+                    PublishInterruptedWork(work);
+                    logger.LogCritical(
+                        exception,
+                        "Agent protocol configuration is incompatible with the gateway; retrying in {RetryDelayMinutes} minutes.",
+                        PersistentFailureDelay.TotalMinutes);
+                    await Task.Delay(PersistentFailureDelay, stoppingToken);
+                }
+                catch (AgentLeaseLostException exception)
+                {
+                    logger.LogWarning(exception, "Discarding stale lease for job {JobId}; polling for authoritative work.", work?.JobId ?? "none");
+                    mqttEvents.Publish("progress", status: "lease_lost", operation: work?.Operation, stage: "reconciling");
+                    transientFailures++;
+                    await Task.Delay(TransientFailureDelay(transientFailures), stoppingToken);
+                }
+                catch (AgentRateLimitException exception)
+                {
+                    PublishInterruptedWork(work);
+                    var retryAfter = exception.RetryAfter > TimeSpan.Zero
+                        ? TimeSpan.FromTicks(Math.Min(exception.RetryAfter.Ticks, MaxRetryAfter.Ticks))
+                        : TimeSpan.FromSeconds(30);
+                    logger.LogWarning("Agent gateway rate limit reached; polling resumes in {RetryAfterSeconds} seconds.", retryAfter.TotalSeconds);
+                    await Task.Delay(retryAfter, stoppingToken);
+                }
+                catch (HttpRequestException exception)
+                {
+                    PublishInterruptedWork(work);
+                    transientFailures++;
+                    var delay = TransientFailureDelay(transientFailures);
+                    logger.LogWarning(
+                        exception,
+                        "Agent gateway request failed; polling resumes in {RetryDelaySeconds} seconds. CorrelationId={CorrelationId}",
+                        delay.TotalSeconds,
+                        gateway.LastRequestId ?? "none");
+                    await Task.Delay(delay, stoppingToken);
+                }
+                catch (OperationCanceledException exception)
+                {
+                    PublishInterruptedWork(work);
+                    transientFailures++;
+                    var delay = TransientFailureDelay(transientFailures);
+                    logger.LogWarning(
+                        exception,
+                        "Agent gateway request timed out; polling resumes in {RetryDelaySeconds} seconds. CorrelationId={CorrelationId}",
+                        delay.TotalSeconds,
+                        gateway.LastRequestId ?? "none");
+                    await Task.Delay(delay, stoppingToken);
+                }
+                catch (Exception exception)
+                {
+                    logger.LogError(
+                        exception,
+                        "Agent loop failed for {Operation} job {JobId}; no record payload was logged. CorrelationId={CorrelationId}",
+                        work?.Operation ?? "unknown",
+                        work?.JobId ?? "none",
+                        gateway.LastRequestId ?? "none");
 
-                await Task.Delay(TimeSpan.FromSeconds(options.Value.IdleDelaySeconds), stoppingToken);
+                    if (work is not null)
+                    {
+                        try
+                        {
+                            var failureCode = exception is SchoolApiException schoolApiException
+                                ? schoolApiException.FailureCode
+                                : exception is AgentRequestRejectedException requestException
+                                    ? requestException.FailureCode
+                                : "SYNC_FAILED";
+                            await gateway.FailAsync(work, failureCode, stoppingToken);
+                            mqttEvents.Publish("progress", status: "idle", stage: "failure_reported");
+                        }
+                        catch (Exception failureException)
+                        {
+                            PublishInterruptedWork(work);
+                            logger.LogError(failureException, "Could not report failure for job {JobId}.", work.JobId);
+                        }
+                    }
+
+                    await Task.Delay(TimeSpan.FromSeconds(options.Value.IdleDelaySeconds), stoppingToken);
+                }
             }
-        }
 
         }
         catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
