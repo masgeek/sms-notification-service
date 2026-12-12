@@ -32,6 +32,15 @@ public sealed class UpdateStateStore
             Save(_paths.QuarantineFile, all.Order(StringComparer.OrdinalIgnoreCase).ToList());
     }
 
+    public long LoadSequence() =>
+        long.TryParse(File.Exists(_paths.SequenceFile) ? File.ReadAllText(_paths.SequenceFile).Trim() : null, out var value) ? value : 0;
+
+    public void SaveSequence(long sequence)
+    {
+        Directory.CreateDirectory(_paths.StateDir);
+        File.WriteAllText(_paths.SequenceFile, sequence.ToString(System.Globalization.CultureInfo.InvariantCulture));
+    }
+
     public void MarkRestartIntent()
     {
         Directory.CreateDirectory(_paths.StateDir);

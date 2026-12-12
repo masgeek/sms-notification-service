@@ -52,6 +52,7 @@ public sealed record UpdaterPaths(string AppRoot, string StateDir)
     public string PendingFile => Path.Combine(StateDir, "pending.json");
     public string ApplyFile => Path.Combine(StateDir, "apply.json");
     public string QuarantineFile => Path.Combine(StateDir, "quarantine.json");
+    public string SequenceFile => Path.Combine(StateDir, "sequence.txt");
     public string StatusFile => Path.Combine(StateDir, "status.json");
     public string RestartIntentFile => Path.Combine(StateDir, "restart-intent");
 }

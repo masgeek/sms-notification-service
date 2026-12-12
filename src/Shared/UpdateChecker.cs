@@ -29,8 +29,8 @@ public sealed record UpdateCheckResult(
 
 public sealed class UpdateChecker : IDisposable
 {
-    private const string PrimaryManifestUrl = "https://s3.munywele.co.ke/fee-syncer/latest.json";
-    private const string FallbackManifestUrl =
+    internal const string PrimaryManifestUrl = "https://s3.munywele.co.ke/fee-syncer/latest.json";
+    internal const string FallbackManifestUrl =
         "https://github.com/masgeek/sms-notification-service/releases/latest/download/latest.json";
     private readonly CancellationTokenSource _cts = new();
     private readonly SemaphoreSlim _checkLock = new(1, 1);
