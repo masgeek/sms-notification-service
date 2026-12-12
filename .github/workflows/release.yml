@@ -17,6 +17,10 @@ on:
         description: "Release even if no release-relevant files changed since the last tag"
         type: boolean
         default: false
+      version:
+        description: "Optional version to release instead of the computed one, for example 5.0.1"
+        type: string
+        default: ""
 
 permissions:
   contents: write
@@ -72,6 +76,22 @@ jobs:
           echo "release_needed=$NEEDED" >> "$GITHUB_OUTPUT"
           echo "Release needed: $NEEDED ($REASON)" | tee -a "$GITHUB_STEP_SUMMARY"
 
+      # An explicit version skips the computed bump, e.g. when the computed tag is unusable.
+      - name: Validate version override
+        if: steps.changes.outputs.release_needed == 'true' && inputs.version != ''
+        env:
+          OVERRIDE: ${{ inputs.version }}
+        run: |
+          set -euo pipefail
+          if ! [[ "$OVERRIDE" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "::error::Version '$OVERRIDE' is not a plain version like 5.0.1"
+            exit 1
+          fi
+          if git rev-parse -q --verify "refs/tags/$OVERRIDE" >/dev/null; then
+            echo "::error::Tag $OVERRIDE already exists"
+            exit 1
+          fi
+
       - name: Generate Tag
         id: tag_version
         if: steps.changes.outputs.release_needed == 'true'
@@ -80,6 +100,7 @@ jobs:
           github_token: ${{ secrets.GITHUB_TOKEN }}
           tag_prefix: ""
           create_annotated_tag: true
+          custom_tag: ${{ inputs.version }}
 
       - name: Debug tag outputs
         # Values are passed through env, never interpolated into the script: the changelog
