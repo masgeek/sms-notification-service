@@ -2,7 +2,8 @@ name: Publish S3
 
 # Manual retry for the public S3 update channel. Use it when the "Publish public S3 update channel"
 # step of a Release run failed after the GitHub release was created: it downloads that release's
-# installers and payloads and publishes them (and a freshly signed latest.json) to S3.
+# installers and payloads and publishes them (and a freshly signed latest.json) to S3. A release that is
+# still a draft is then published. Published releases are immutable and cannot get assets afterwards.
 
 on:
   workflow_dispatch:
@@ -12,8 +13,9 @@ on:
         required: true
         type: string
 
+# write: reads a draft release and publishes it once S3 has the files.
 permissions:
-  contents: read
+  contents: write
 
 concurrency:
   group: publish-s3
@@ -73,3 +75,16 @@ jobs:
           UPDATE_SIGNING_KEY: ${{ secrets.UPDATE_SIGNING_KEY }}
           TAG: ${{ inputs.tag }}
         run: bash .github/scripts/publish-s3.sh "$TAG" artifacts
+
+      - name: Publish the GitHub release if it is still a draft
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ inputs.tag }}
+        run: |
+          set -euo pipefail
+          if [ "$(gh release view "$TAG" --repo "$GITHUB_REPOSITORY" --json isDraft -q .isDraft)" = "true" ]; then
+            gh release edit "$TAG" --repo "$GITHUB_REPOSITORY" --draft=false --latest
+            echo "Published draft release $TAG." | tee -a "$GITHUB_STEP_SUMMARY"
+          else
+            echo "Release $TAG was already published." | tee -a "$GITHUB_STEP_SUMMARY"
+          fi
