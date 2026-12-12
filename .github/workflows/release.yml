@@ -250,6 +250,7 @@ jobs:
           RELEASE_VERSION: ${{ needs.tag.outputs.version }}
           RELEASE_TAG: ${{ needs.tag.outputs.new_tag }}
           GITHUB_RELEASE_BASE_URL: https://github.com/${{ github.repository }}/releases/download
+          UPDATE_SIGNING_KEY: ${{ secrets.UPDATE_SIGNING_KEY }}
         run: |
           set -euo pipefail
 
@@ -282,6 +283,8 @@ jobs:
               }
             }' > artifacts/latest.json
 
+          bash .github/scripts/finalize-manifest.sh artifacts/latest.json
+
       - name: Create GitHub Release
         uses: ncipollo/release-action@v1.21.0
         with:
@@ -300,7 +303,7 @@ jobs:
             artifacts/FeeSyncer-console-win-x64.zip
             artifacts/FeeSyncer-Setup-*.exe
             artifacts/FeeSyncer-Framework-Setup-*.exe
-            artifacts/latest.json
+            artifacts/latest.json*
 
       - name: Publish public S3 update channel
         shell: bash
@@ -313,6 +316,7 @@ jobs:
           S3_PUBLIC_BASE_URL: https://s3.munywele.co.ke/fee-syncer
           RELEASE_VERSION: ${{ needs.tag.outputs.version }}
           RELEASE_TAG: ${{ needs.tag.outputs.new_tag }}
+          UPDATE_SIGNING_KEY: ${{ secrets.UPDATE_SIGNING_KEY }}
         run: |
           set -euo pipefail
 
@@ -363,7 +367,16 @@ jobs:
               }
             }' > latest.json
 
+          bash .github/scripts/finalize-manifest.sh latest.json
+
           aws s3 cp latest.json "s3://${S3_BUCKET}/latest.json" \
             --endpoint-url "$S3_ENDPOINT" \
             --content-type "application/json" \
             --cache-control "no-cache, no-store, must-revalidate"
+
+          if [ -f latest.json.sig ]; then
+            aws s3 cp latest.json.sig "s3://${S3_BUCKET}/latest.json.sig" \
+              --endpoint-url "$S3_ENDPOINT" \
+              --content-type "application/octet-stream" \
+              --cache-control "no-cache, no-store, must-revalidate"
+          fi
