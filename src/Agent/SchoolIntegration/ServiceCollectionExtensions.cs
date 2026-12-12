@@ -10,6 +10,7 @@ public static class SchoolIntegrationServiceCollectionExtensions
         this IServiceCollection services, IConfiguration configuration)
     {
         services
+            .AddSingleton<FeeSyncer.Shared.BusyTracker>()
             .AddSingleton<FeeSyncer.Agent.SchoolIntegration.AgentWakeSignal>()
             .AddSingleton<FeeSyncer.Agent.SchoolIntegration.MqttAgentState>()
             .AddSingleton<FeeSyncer.Agent.SchoolIntegration.AgentMqttEventQueue>()
@@ -62,6 +63,7 @@ public static class SchoolIntegrationServiceCollectionExtensions
         services.AddSingleton<FeeSyncer.Agent.SchoolIntegration.IStudentAdapter, FeeSyncer.Agent.SchoolIntegration.SchoolApiStudentAdapter>();
         services.AddHostedService<FeeSyncer.Agent.SchoolIntegration.SchoolIntegrationWorker>();
         services.AddHostedService<FeeSyncer.Agent.SchoolIntegration.FeeProcessorUpdateWorker>();
+        services.AddHostedService<FeeSyncer.Agent.SchoolIntegration.AgentBusyStatusService>();
         if (agentOptions.MqttEnabled)
         {
             services.AddHostedService<FeeSyncer.Agent.SchoolIntegration.MqttAgentConnection>();

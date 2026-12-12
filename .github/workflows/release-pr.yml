@@ -1,8 +1,8 @@
-name: Create Release PR
+name: Release PR
 
 on:
   workflow_run:
-    workflows: ["Tests"]
+    workflows: ["CI"]
     types: [completed]
     branches:
       - develop

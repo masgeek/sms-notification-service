@@ -390,7 +390,7 @@ All side effects behind small interfaces injected into the orchestrator: `IClock
 - **Sms/Agent**: busy-lease transitions; status pipe reports version and heartbeat; graceful drain on stop.
 
 ### CI changes (`.github/workflows`)
-- `tests.yml`: add `tests/Updater` to the solution (`FeeSyncer.slnx`); keep `dotnet format --verify-no-changes`; regenerate lock files; compile both Inno installers with the new Updater folder in `build/` placeholders.
+- `ci.yml`: add `tests/Updater` to the solution (`FeeSyncer.slnx`); keep `dotnet format --verify-no-changes`; regenerate lock files; compile both Inno installers with the new Updater folder in `build/` placeholders.
 - `release.yml` (Phase 0/1): after generating `latest.json` for each target, **sign it** (`openssl dgst -sha256 -sign` from the protected environment secret), upload `latest.json` and `latest.json.sig` to **both** the GitHub release and S3 (with the same `no-cache` header on S3), emit manifest v2 fields (`sequence` = e.g. the run number or tag-derived monotonic value, `expiresAt`). Add a post-sign step that verifies the signature with the *public* key and fails the release if it does not verify.
 - **Windows installer smoke test (Phase 2, on `windows-latest`, which runs as admin)**: install version N-1 silently, create a dummy config file, run installer N with the unattended flags, assert exit code 0, both services registered, config file hash unchanged, result file says success, then silent uninstall and assert ProgramData survives. Run on PRs touching `installer/**`, nightly otherwise.
 
@@ -482,4 +482,4 @@ Remaining open: none blocking except the spike VM. Questions below are retained 
 - `src/Tray`: `UpdateCheckWindow`, `TrayIcon`, `ControlPanel`, `ConfigEditor`, `App.xaml.cs`.
 - `src/Sms`, `src/Agent`: status pipe, busy lease, drain on stop.
 - `installer/installer.iss`, `installer/installer-framework.iss`, `installer/code/{globals,install,services,eventlog,uninstall}.iss`.
-- `.github/workflows/release.yml`, `.github/workflows/tests.yml`, `publish.ps1`, `publish-framework.ps1`, `FeeSyncer.slnx`, `Directory.Build.props` (version only via release).
+- `.github/workflows/release.yml`, `.github/workflows/ci.yml`, `publish.ps1`, `publish-framework.ps1`, `FeeSyncer.slnx`, `Directory.Build.props` (version only via release).

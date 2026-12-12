@@ -18,6 +18,9 @@ public sealed class NotificationProcessor
 
     public int InFlightCount => _inFlightCount;
 
+    /// <summary>True while a batch holds the processing lock or a send is in flight.</summary>
+    public bool IsBusy => _processingLock.CurrentCount == 0 || _inFlightCount > 0;
+
     public NotificationProcessor(ILogger<NotificationProcessor> logger, INotificationRepository repository, ISmsSender smsSender)
     {
         _logger = logger;

@@ -12,6 +12,7 @@ var
   StartTrayAfter   : Boolean;
   SmsServiceWasRunning : Boolean;
   AgentServiceWasRunning : Boolean;
+  MigratingFromFlat : Boolean;
 
 function InitializeSetup: Boolean;
 begin

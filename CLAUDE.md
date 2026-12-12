@@ -10,6 +10,7 @@ FeeSyncer (repo `sms-notification-service`) is a .NET 10, Windows-only suite (`F
 |---|---|
 | `src/Sms` | Worker service `FeeSyncer.Sms`: SQL Server `dbo.sms_notifications` -> HTTP POST to central API |
 | `src/Agent` | Worker service `FeeSyncer.Agent`: school integration (student/fee sync, payments) via central gateway + local school API |
+| `src/Updater` | Worker service `FeeSyncer.Updater` (separate installer): signed-manifest check, staging, drained restart, health check, rollback; see `docs/silent-auto-updater.md` |
 | `src/Shared` | Config path resolution, Serilog setup, service control/monitoring, update checking/download, fee-processor deploy helpers |
 | `src/Tray` | WPF (`net10.0-windows`) tray app that manages both services, config, enrollment, logs, self-update |
 | `src/Console` | Console service monitor |
@@ -32,7 +33,7 @@ dotnet run --project src/Sms/FeeSyncer.Sms.csproj    # also src/Agent, src/Tray
 
 - NuGet lock files (`packages.lock.json`, `RestorePackagesWithLockFile`) are committed; CI caches on them. Regenerate with `dotnet restore --force-evaluate` after changing package versions.
 - `Sms` has `WarningsAsErrors=nullable`.
-- CI (`tests.yml`) runs build, `dotnet format --verify-no-changes`, tests, then publishes tray/console and compiles both Inno Setup installers against placeholder `build/` folders (`installer/code/*.iss` are included by the two top-level `.iss` files — keep both in sync).
+- CI (`ci.yml`) runs build, `dotnet format --verify-no-changes`, tests, then publishes tray/console and compiles both Inno Setup installers against placeholder `build/` folders (`installer/code/*.iss` are included by the two top-level `.iss` files — keep both in sync).
 
 ## Architecture
 

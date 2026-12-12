@@ -16,6 +16,7 @@ $servicePublish = "build\service"
 $agentPublish = "build\agent"
 $trayPublish = "build\tray"
 $consolePublish = "build\console"
+$updaterPublish = "build\updater"
 $runtime = "win-x64"
 $configuration = "Release"
 
@@ -41,8 +42,12 @@ dotnet publish src/Tray/FeeSyncer.Tray.csproj -c $configuration -r $runtime $scF
 Write-Host "Publishing FeeSyncer.Console..." -ForegroundColor Cyan
 dotnet publish src/Console/FeeSyncer.Console.csproj -c $configuration -r $runtime $scFlag -o $consolePublish
 
+Write-Host "Publishing FeeSyncer.Updater..." -ForegroundColor Cyan
+dotnet publish src/Updater/FeeSyncer.Updater.csproj -c $configuration -r $runtime $scFlag -o $updaterPublish
+
 Write-Host "`nDone. Output:" -ForegroundColor Green
 Write-Host "  build\service\    -> FeeSyncer.Sms.exe"
 Write-Host "  build\agent\      -> FeeSyncer.Agent.exe"
 Write-Host "  build\tray\       -> FeeSyncer.Tray.exe"
 Write-Host "  build\console\    -> FeeSyncer.Console.exe"
+Write-Host "  build\updater\    -> FeeSyncer.Updater.exe"

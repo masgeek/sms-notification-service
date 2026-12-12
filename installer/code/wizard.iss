@@ -4,7 +4,8 @@ var
 begin
   InstallTrayApp := True;
   InstallConsoleApp := True;
-  StartTrayAfter := True;
+  // /NOSTARTTRAY=1 lets unattended runs (CI smoke test) skip launching the tray after install.
+  StartTrayAfter := ExpandConstant('{param:NOSTARTTRAY|0}') <> '1';
   PrevPageID := wpSelectDir;
 
   TrayPage := CreateInputOptionPage(PrevPageID,

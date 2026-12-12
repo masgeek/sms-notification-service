@@ -1,5 +1,5 @@
 
-name: Refresh stale Renovate PRs
+name: Renovate Refresh
 
 on:
   schedule:
@@ -12,10 +12,15 @@ permissions:
   pull-requests: write
   issues: write
 
+concurrency:
+  group: renovate-refresh
+  cancel-in-progress: false
+
 jobs:
   refresh:
     name: Refresh stale Renovate PRs
     runs-on: ubuntu-latest
+    timeout-minutes: 10
 
     steps:
       - name: Rebase Renovate PRs older than 60 days

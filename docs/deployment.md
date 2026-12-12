@@ -186,10 +186,9 @@ Servy removal failures fall back to `sc.exe delete`.
 
 | Workflow | Trigger | Purpose |
 |---|---|---|
-| `tests.yml` | Non-documentation pushes, manual | Build, format, all tests, publish checks, both installer checks |
-| `agent-tests.yml` | `main`/`develop` pushes and pull requests | Agent test project |
-| `create-release-pr.yml` | Successful Tests on `develop`, manual | Create/update `develop` to `main` release PR |
-| `release.yml` | Successful Tests on `main`, manual | Tag, publish four ZIPs, build two installers, create release |
+| `ci.yml` (CI) | Non-documentation pushes, manual | Build, format, all tests, publish checks, both installer checks |
+| `release-pr.yml` (Release PR) | Successful CI on `develop`, manual | Create/update `develop` to `main` release PR |
+| `release.yml` (Release) | Successful CI on `main`, manual | Tag, publish four ZIPs, build two installers, create release |
 | `auto-review.yml` | Pull-request workflow events | Automated guarded review/approval |
 
 Release assets are four self-contained ZIPs for SMS, Agent, Tray, and Console,

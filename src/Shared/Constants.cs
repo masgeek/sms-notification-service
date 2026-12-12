@@ -4,6 +4,7 @@ public static class Constants
 {
     public const string ServiceName = "FeeSyncer.Sms";
     public const string AgentServiceName = "FeeSyncer.Agent";
+    public const string UpdaterServiceName = "FeeSyncer.Updater";
     public const string SmsExecutableName = "FeeSyncer.Sms.exe";
     public const string AgentExecutableName = "FeeSyncer.Agent.exe";
     public const string ConsoleExecutableName = "FeeSyncer.Console.exe";

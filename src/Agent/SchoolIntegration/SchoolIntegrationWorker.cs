@@ -11,6 +11,7 @@ internal sealed class SchoolIntegrationWorker(
     SchoolApiClient schoolApi,
     AgentWakeSignal wakeSignal,
     AgentMqttEventQueue mqttEvents,
+    BusyTracker busy,
     IOptions<AgentOptions> options,
     ILogger<SchoolIntegrationWorker> logger) : BackgroundService
 {
@@ -69,7 +70,8 @@ internal sealed class SchoolIntegrationWorker(
                     }
 
                     mqttEvents.Publish("progress", status: "active", operation: work.Operation, stage: "preparing");
-                    await ExecuteWorkAsync(work, stoppingToken);
+                    using (busy.Begin(work.Operation.StartsWith("payments.", StringComparison.Ordinal) ? "payment" : "sync-job"))
+                        await ExecuteWorkAsync(work, stoppingToken);
                     transientFailures = 0;
                     mqttEvents.Publish("progress", status: "idle", stage: "reported");
                 }

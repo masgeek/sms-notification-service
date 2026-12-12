@@ -231,8 +231,8 @@ Release output:
 - Public S3 manifest and two versioned installer executables under `https://s3.munywele.co.ke/fee-syncer/`
 - Public GitHub release manifest used when the primary S3 channel is unavailable or invalid
 
-`tests.yml` runs on non-documentation pushes and manual dispatch, not ordinary
-pull-request events. `agent-tests.yml` runs on pull requests. The release flow
+`ci.yml` runs on non-documentation pushes and manual dispatch, not ordinary
+pull-request events, and covers the Agent tests. The release flow
 uses conventional commits to generate a no-prefix tag. Public clients read the
 S3 `latest.json` manifest first and fall back to the public GitHub release
 manifest when necessary.
