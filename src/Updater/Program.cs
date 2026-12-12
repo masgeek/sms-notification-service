@@ -26,15 +26,16 @@ SerilogLogging.Configure(
     maxFileSizeMb: 10,
     SerilogLogging.GetMinimumLevel(builder.Configuration["Logging:LogLevel:Default"]));
 
-var install = InstallInfo.Read(appRootArg);
-if (install is null)
+var installOrNull = InstallInfo.Read(appRootArg);
+if (installOrNull is null)
 {
     Console.Error.WriteLine("[Updater] FeeSyncer is not installed (no install path in the registry and no --app-root given).");
     return;
 }
 
-var stateDir = Path.Combine(ConfigPathResolver.GetProgramDataDir(), "Updates");
-StateDirectory.Secure(stateDir);
+var install = DevOverrides.ApplyLayout(installOrNull);
+var stateDir = DevOverrides.StateDir(Path.Combine(ConfigPathResolver.GetProgramDataDir(), "Updates"));
+StateDirectory.Secure(stateDir, DevOverrides.ExtraStateOwners());
 var paths = new UpdaterPaths(install.AppRoot, stateDir);
 var services = new[] { Constants.ServiceName, Constants.AgentServiceName };
 
@@ -44,8 +45,10 @@ builder.Services.AddSingleton(paths);
 builder.Services.AddSingleton<UpdateStateStore>();
 builder.Services.AddSingleton<IJunction, WindowsJunction>();
 builder.Services.AddSingleton<VersionLayout>();
-builder.Services.AddSingleton<IServiceControl, ScmServiceControl>();
-builder.Services.AddSingleton<IStatusProbe, PipeStatusProbe>();
+builder.Services.AddSingleton<IServiceControl>(sp =>
+    DevOverrides.ServiceControl(sp.GetRequiredService<VersionLayout>(), stateDir, services) ?? new ScmServiceControl());
+builder.Services.AddSingleton<IStatusProbe>(sp =>
+    DevOverrides.StatusProbe(sp.GetRequiredService<VersionLayout>(), stateDir, services) ?? new PipeStatusProbe());
 builder.Services.AddSingleton<UpdaterControlState>();
 builder.Services.AddSingleton<UpdaterStatusHolder>();
 builder.Services.AddSingleton(sp => new ServiceRestarter(
@@ -59,10 +62,11 @@ builder.Services.AddSingleton(sp => new ApplyOrchestrator(
     services));
 builder.Services.AddSingleton(sp => new UpdaterEngine(
     new HttpClient { Timeout = TimeSpan.FromMinutes(10) },
-    ManifestSignatureVerifier.Production,
+    DevOverrides.Verifier(),
     sp.GetRequiredService<UpdateStateStore>(),
     sp.GetRequiredService<VersionLayout>(),
-    sp.GetRequiredService<UpdaterPaths>()));
+    sp.GetRequiredService<UpdaterPaths>(),
+    manifestUrls: DevOverrides.ManifestUrls()));
 builder.Services.AddHostedService<ControlPipeService>();
 builder.Services.AddHostedService(sp => new UpdaterWorker(
     sp.GetRequiredService<UpdaterEngine>(),
@@ -72,7 +76,7 @@ builder.Services.AddHostedService(sp => new UpdaterWorker(
     sp.GetRequiredService<UpdaterControlState>(),
     sp.GetRequiredService<UpdaterStatusHolder>(),
     install,
-    Path.Combine(ConfigPathResolver.GetProgramDataDir(), "updatersettings.json"),
+    DevOverrides.SettingsPath(Path.Combine(ConfigPathResolver.GetProgramDataDir(), "updatersettings.json"), stateDir),
     sp.GetRequiredService<ILogger<UpdaterWorker>>()));
 
 using var host = builder.Build();

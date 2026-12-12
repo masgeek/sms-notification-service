@@ -10,6 +10,17 @@ internal static class TrustedUpdateSource
 
     private static bool IsTrusted(Uri uri, string version, string extension)
     {
+#if DEBUG
+        // Local dev walkthrough only (docs/silent-auto-updater-dev.md); compiled out of Release builds.
+        if (Environment.GetEnvironmentVariable("FEESYNCER_DEV_TRUST_LOCALHOST") == "1" &&
+            uri.IsLoopback &&
+            uri.AbsolutePath.EndsWith(extension, StringComparison.OrdinalIgnoreCase) &&
+            uri.AbsolutePath.Contains($"/{version}/", StringComparison.Ordinal))
+        {
+            return true;
+        }
+#endif
+
         if (uri.Scheme != Uri.UriSchemeHttps ||
             !uri.AbsolutePath.EndsWith(extension, StringComparison.OrdinalIgnoreCase))
         {

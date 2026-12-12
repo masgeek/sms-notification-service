@@ -190,13 +190,14 @@ internal sealed class UpdaterStatusHolder
     public UpdaterStatus Current { get; set; } = new("starting", null, null, null, DateTimeOffset.UtcNow);
 }
 
+[System.Runtime.Versioning.SupportedOSPlatform("windows")]
 internal sealed class ControlPipeService(UpdaterControlState control, UpdaterStatusHolder status) : IHostedService
 {
     private UpdaterControlServer? _server;
 
     public Task StartAsync(CancellationToken cancellationToken)
     {
-        _server = new UpdaterControlServer(UpdaterPipe.Name, control, () => status.Current);
+        _server = new UpdaterControlServer(UpdaterPipe.Name, control, () => status.Current, DevOverrides.ControlAdminCheck());
         _server.Start();
         return Task.CompletedTask;
     }
