@@ -24,7 +24,15 @@ function Assert([bool]$condition, [string]$message) {
 
 function Invoke-Setup([string]$name) {
     $log = Join-Path $logDir "$name.log"
-    $p = Start-Process $Installer -ArgumentList "/VERYSILENT /SUPPRESSMSGBOXES /NORESTART /DIR=`"$AppDir`" /LOG=`"$log`"" -Wait -PassThru
+    $sw = [Diagnostics.Stopwatch]::StartNew()
+    # No -Wait: it also waits for processes the installer spawned. Bounded wait on the installer itself.
+    $p = Start-Process $Installer -ArgumentList "/VERYSILENT /SUPPRESSMSGBOXES /NORESTART /NOSTARTTRAY=1 /DIR=`"$AppDir`" /LOG=`"$log`"" -PassThru
+    if (-not $p.WaitForExit(180000)) {
+        if (Test-Path $log) { Get-Content $log -Tail 60 }
+        Stop-Process -Id $p.Id -Force -ErrorAction SilentlyContinue
+        throw "FAILED: installer step '$name' did not finish within 180 s"
+    }
+    Write-Host ("time {0}: {1:n1}s" -f $name, $sw.Elapsed.TotalSeconds)
     if ($p.ExitCode -ne 0) {
         if (Test-Path $log) { Get-Content $log -Tail 60 }
         throw "FAILED: installer step '$name' exited with $($p.ExitCode)"
@@ -75,7 +83,8 @@ Assert-VersionedLayout 'reinstall'
 Write-Host '== uninstall'
 $unins = Get-ChildItem $AppDir -Filter 'unins*.exe' | Select-Object -First 1
 Assert ($null -ne $unins) 'uninstaller exists'
-$u = Start-Process $unins.FullName -ArgumentList '/VERYSILENT /SUPPRESSMSGBOXES /NORESTART' -Wait -PassThru
+$u = Start-Process $unins.FullName -ArgumentList '/VERYSILENT /SUPPRESSMSGBOXES /NORESTART' -PassThru
+Assert ($u.WaitForExit(120000)) 'uninstaller finished within 120 s'
 Assert ($u.ExitCode -eq 0) "uninstaller exit code ($($u.ExitCode))"
 Start-Sleep -Seconds 3
 Assert (-not (Get-Service 'FeeSyncer.Sms' -ErrorAction SilentlyContinue)) 'uninstall : Sms service removed'
@@ -106,6 +115,6 @@ Assert (Test-Path (Join-Path $AppDir 'current\Tray\FeeSyncer.Tray.exe')) 'migrat
 
 Write-Host '== cleanup'
 $unins = Get-ChildItem $AppDir -Filter 'unins*.exe' | Select-Object -First 1
-if ($unins) { Start-Process $unins.FullName -ArgumentList '/VERYSILENT /SUPPRESSMSGBOXES /NORESTART' -Wait | Out-Null }
+if ($unins) { $c = Start-Process $unins.FullName -ArgumentList '/VERYSILENT /SUPPRESSMSGBOXES /NORESTART' -PassThru; [void]$c.WaitForExit(120000) }
 Remove-Leftovers
 Write-Host 'Installer layout smoke test passed.'
