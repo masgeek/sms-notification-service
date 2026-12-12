@@ -69,7 +69,7 @@ public sealed class ManifestSignatureVerifierTests
         using var _ = key;
 
         new ManifestSignatureVerifier([]).Verify(Manifest, Sign(key, Manifest)).Should().BeFalse();
-        ManifestSignatureVerifier.Production.KeyCount.Should().Be(0);
+        // A key generated here is never the pinned production key.
         ManifestSignatureVerifier.Production.Verify(Manifest, Sign(key, Manifest)).Should().BeFalse();
     }
 
