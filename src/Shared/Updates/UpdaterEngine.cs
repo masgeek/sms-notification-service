@@ -95,6 +95,19 @@ public sealed class UpdaterEngine
             MaxVersion = settings.MaxVersion,
         };
 
+        // A staged update that was since paused, blocked or quarantined must not be applied.
+        if (_state.LoadPending() is { } staged)
+        {
+            var current = manifest.ResolveChannel(settings.Channel);
+            var revoked = current is not null &&
+                (current.Paused || current.BlockedVersions?.Contains(staged.Version, StringComparer.OrdinalIgnoreCase) == true);
+            if (revoked || _state.LoadQuarantine().Contains(staged.Version))
+            {
+                AppLogger.Warn("Updater", $"Dropping staged {staged.Version}: it was paused, blocked or quarantined.");
+                _state.ClearPending();
+            }
+        }
+
         var decision = UpdatePolicy.Evaluate(manifest, context, policy);
         if (decision.Outcome == UpdateOutcome.Rejected)
             return new StageResult(StageOutcome.Failed, decision.Reason);

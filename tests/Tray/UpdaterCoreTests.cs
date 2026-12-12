@@ -394,7 +394,7 @@ public sealed class ApplyOrchestratorTests : IDisposable
 
         var result = await Create().ApplyAsync(Pending(), TimeSpan.FromMinutes(5), CancellationToken.None);
 
-        result.Outcome.Should().Be(ApplyOutcome.Deferred);
+        result.Outcome.Should().Be(ApplyOutcome.StopFailed);
         _layout.CurrentVersion().Should().Be("1.0.0");
         _state.HasRestartIntent.Should().BeFalse();
         _control.Log.Should().Contain("start:FeeSyncer.Sms");
@@ -442,6 +442,142 @@ public sealed class ApplyOrchestratorTests : IDisposable
         (await Create().RecoverAsync(TimeSpan.FromMinutes(5), CancellationToken.None)).Should().BeNull();
     }
 
+    [Fact]
+    public async Task Apply_RefusesAVersionThatIsNotNewerThanTheInstalledOne()
+    {
+        _layout.Swap("2.0.0");
+        var pending = Pending();
+        _state.SavePending(pending);
+
+        var result = await Create().ApplyAsync(pending, TimeSpan.FromMinutes(5), CancellationToken.None);
+
+        result.Outcome.Should().Be(ApplyOutcome.Failed);
+        _state.LoadPending().Should().BeNull();
+        _control.Log.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task Apply_RefusesAQuarantinedVersion()
+    {
+        _state.Quarantine("2.0.0");
+        var pending = Pending();
+        _state.SavePending(pending);
+
+        var result = await Create().ApplyAsync(pending, TimeSpan.FromMinutes(5), CancellationToken.None);
+
+        result.Outcome.Should().Be(ApplyOutcome.Failed);
+        _state.LoadPending().Should().BeNull();
+    }
+
+    [Fact]
+    public async Task Apply_LeavesAServiceThatWasStoppedByAnAdministratorStopped()
+    {
+        _control.Statuses["FeeSyncer.Agent"] = ServiceControllerStatus.Stopped;
+
+        var result = await Create().ApplyAsync(Pending(), TimeSpan.FromMinutes(5), CancellationToken.None);
+
+        result.Outcome.Should().Be(ApplyOutcome.Applied);
+        _control.Log.Should().NotContain("start:FeeSyncer.Agent");
+        _control.Statuses["FeeSyncer.Agent"].Should().Be(ServiceControllerStatus.Stopped);
+    }
+
+    [Fact]
+    public async Task Apply_RollsBackWhenAServiceStopsAnsweringItsStatusPipeAfterTheSettleTime()
+    {
+        _probe.SilentOnVersion["FeeSyncer.Agent"] = "2.0.0";
+
+        var result = await Create().ApplyAsync(Pending(), TimeSpan.FromMinutes(5), CancellationToken.None);
+
+        result.Outcome.Should().Be(ApplyOutcome.RolledBack);
+        result.Message.Should().Contain("status pipe");
+    }
+
+    [Fact]
+    public async Task Apply_NeverLeavesServicesStoppedWhenTheUpdaterIsCancelledMidApply()
+    {
+        using var cts = new CancellationTokenSource();
+        var pending = Pending();
+        _state.SavePending(pending);
+        var ticks = 0;
+        _control.OnTick = () =>
+        {
+            if (++ticks == 2)
+                cts.Cancel();
+        };
+        var orchestrator = new ApplyOrchestrator(
+            _layout,
+            _state,
+            new ServiceRestarter(_control, TimeSpan.FromSeconds(1), TimeSpan.FromSeconds(1)),
+            _control,
+            _probe,
+            Services,
+            () => _clock,
+            (delay, token) =>
+            {
+                _clock += delay;
+                _control.OnTick?.Invoke();
+                token.ThrowIfCancellationRequested();
+                return Task.CompletedTask;
+            });
+
+        var act = () => orchestrator.ApplyAsync(pending, TimeSpan.FromMinutes(5), cts.Token);
+
+        await act.Should().ThrowAsync<OperationCanceledException>();
+        _control.Statuses.Values.Should().OnlyContain(status => status == ServiceControllerStatus.Running);
+        _state.LoadApply().Should().NotBeNull("the next start finishes the health check");
+    }
+
+    [Fact]
+    public async Task Recover_RestartsServicesAnInterruptedApplyLeftStopped()
+    {
+        _state.SaveApply(new ApplyRecord("1.0.0", "2.0.0", 1, _clock, [.. Services]));
+        _state.MarkRestartIntent();
+        _control.Statuses["FeeSyncer.Sms"] = ServiceControllerStatus.Stopped;
+        _control.Statuses["FeeSyncer.Agent"] = ServiceControllerStatus.Stopped;
+
+        var result = await Create().RecoverAsync(TimeSpan.FromMinutes(5), CancellationToken.None);
+
+        result.Should().BeNull("the swap never happened, so there is nothing to confirm");
+        _control.Statuses.Values.Should().OnlyContain(status => status == ServiceControllerStatus.Running);
+        _layout.CurrentVersion().Should().Be("1.0.0");
+        _state.LoadApply().Should().BeNull();
+        _state.HasRestartIntent.Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task Recover_RepairsAMissingCurrentJunction()
+    {
+        Directory.Delete(_paths.CurrentLink, recursive: false);
+        _state.SaveApply(new ApplyRecord("1.0.0", "2.0.0", 1, _clock, [.. Services]));
+
+        await Create().RecoverAsync(TimeSpan.FromMinutes(5), CancellationToken.None);
+
+        _layout.CurrentVersion().Should().Be("1.0.0");
+    }
+
+    [Fact]
+    public async Task Recover_DoesNotRollBackAHealthyReleaseWhoseServicesAreStillStartingAfterReboot()
+    {
+        _layout.Swap("2.0.0");
+        _state.SaveApply(new ApplyRecord("1.0.0", "2.0.0", 1, _clock, [.. Services]));
+        _control.Statuses["FeeSyncer.Sms"] = ServiceControllerStatus.StartPending;
+        _control.Statuses["FeeSyncer.Agent"] = ServiceControllerStatus.Stopped;
+        var ticks = 0;
+        _control.OnTick = () =>
+        {
+            if (++ticks == 4)
+            {
+                _control.Statuses["FeeSyncer.Sms"] = ServiceControllerStatus.Running;
+                _control.Statuses["FeeSyncer.Agent"] = ServiceControllerStatus.Running;
+            }
+        };
+
+        var result = await Create().RecoverAsync(TimeSpan.FromMinutes(5), CancellationToken.None);
+
+        result!.Outcome.Should().Be(ApplyOutcome.Applied);
+        _state.LoadQuarantine().Should().BeEmpty();
+    }
+
     private sealed class FakeServices : IServiceControl
     {
         public Dictionary<string, ServiceControllerStatus> Statuses { get; } = new()
@@ -486,9 +622,15 @@ public sealed class ApplyOrchestratorTests : IDisposable
         public HashSet<string> Silent { get; } = [];
         public Dictionary<string, string> VersionOverride { get; } = [];
 
+        /// <summary>Services that stop answering once the layout runs this version.</summary>
+        public Dictionary<string, string> SilentOnVersion { get; } = [];
+
         public Task<BusyStatus?> QueryAsync(string serviceName, CancellationToken cancellationToken)
         {
             if (Silent.Contains(serviceName) || control.Statuses[serviceName] != ServiceControllerStatus.Running)
+                return Task.FromResult<BusyStatus?>(null);
+
+            if (SilentOnVersion.TryGetValue(serviceName, out var silentVersion) && layout.CurrentVersion() == silentVersion)
                 return Task.FromResult<BusyStatus?>(null);
 
             var version = VersionOverride.GetValueOrDefault(serviceName) ?? layout.CurrentVersion() ?? "0.0.0";
@@ -507,5 +649,37 @@ internal static class TestDirs
             Directory.Delete(link, recursive: false);
 
         Directory.Delete(root, recursive: true);
+    }
+}
+
+public sealed class StateDirectoryTests
+{
+    [Fact]
+    public void Secure_CutsInheritanceAndLimitsAccessToSystemAdministratorsAndTheCaller()
+    {
+        var root = Directory.CreateTempSubdirectory().FullName;
+        try
+        {
+            var path = Path.Combine(root, "Updates");
+            var caller = System.Security.Principal.WindowsIdentity.GetCurrent().User!;
+
+            StateDirectory.Secure(path, caller);
+
+            var security = new DirectoryInfo(path).GetAccessControl();
+            security.AreAccessRulesProtected.Should().BeTrue();
+            var identities = security.GetAccessRules(true, false, typeof(System.Security.Principal.SecurityIdentifier))
+                .Cast<System.Security.AccessControl.FileSystemAccessRule>()
+                .Select(rule => rule.IdentityReference.Value)
+                .ToList();
+            identities.Should().BeEquivalentTo([
+                "S-1-5-18",
+                "S-1-5-32-544",
+                caller.Value,
+            ]);
+        }
+        finally
+        {
+            Directory.Delete(root, recursive: true);
+        }
     }
 }

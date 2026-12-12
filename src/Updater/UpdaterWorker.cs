@@ -13,6 +13,9 @@ internal sealed class UpdaterWorker(
     string settingsPath,
     ILogger<UpdaterWorker> logger) : BackgroundService
 {
+    private const int MaxApplyFailures = 3;
+    private static readonly TimeSpan FailureRetry = TimeSpan.FromMinutes(30);
+
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
         logger.LogInformation("[Updater] FeeSyncer.Updater {Version} started; app root {Root}", VersionHelper.GetCurrentVersion(), install.AppRoot);
@@ -48,6 +51,7 @@ internal sealed class UpdaterWorker(
         // AtRestart applies a staged update the next time the Updater itself starts (a reboot or restart).
         var forceApply = settings.ApplyMode == ApplyMode.AtRestart && state.LoadPending() is not null;
         var lastBusy = false;
+        var failures = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
         var nextCheck = DateTimeOffset.UtcNow;
 
         while (!ct.IsCancellationRequested)
@@ -63,14 +67,22 @@ internal sealed class UpdaterWorker(
                 continue;
             }
 
-            if (control.TakeCheckRequest() || now >= nextCheck)
+            var updateNow = control.TakeUpdateNowRequest();
+            if (updateNow)
+                forceApply = true;
+
+            if (control.TakeCheckRequest() || updateNow || now >= nextCheck)
             {
                 await CheckAsync(settings, ct);
                 nextCheck = DateTimeOffset.UtcNow + TimeSpan.FromMinutes(Math.Max(5, settings.CheckIntervalMinutes));
             }
 
-            forceApply |= control.TakeUpdateNowRequest();
             var pending = state.LoadPending();
+
+            // "Update now" with nothing staged must not linger and force the next release outside its rules.
+            if (pending is null)
+                forceApply = false;
+
             var decision = ApplyScheduler.Decide(settings, pending, now, TimeZoneInfo.Local, lastBusy, control.SnoozedUntil, forceApply);
 
             var wait = nextCheck - DateTimeOffset.UtcNow;
@@ -78,15 +90,49 @@ internal sealed class UpdaterWorker(
             {
                 case ApplyAction.ApplyNow:
                     Report("applying", decision.Reason);
-                    var result = await orchestrator.ApplyAsync(pending!, health, ct);
-                    lastBusy = result.Outcome == ApplyOutcome.Deferred;
-                    if (!lastBusy)
-                        forceApply = false;
+                    ApplyResult result;
+                    try
+                    {
+                        result = await orchestrator.ApplyAsync(pending!, health, ct);
+                    }
+                    catch (Exception ex) when (ex is not OperationCanceledException)
+                    {
+                        logger.LogError(ex, "[Updater] Apply threw");
+                        result = new ApplyResult(ApplyOutcome.Failed, $"Apply failed unexpectedly: {ex.Message}");
+                    }
 
+                    lastBusy = result.Outcome == ApplyOutcome.Deferred;
                     logger.LogInformation("[Updater] Apply {Outcome}: {Message}", result.Outcome, result.Message);
                     Report(lastBusy ? "waiting" : "idle", result.Message);
+
                     if (lastBusy)
+                    {
                         wait = ApplyScheduler.BusyRetry;
+                        break;
+                    }
+
+                    forceApply = false;
+                    if (result.Outcome is ApplyOutcome.Failed or ApplyOutcome.StopFailed)
+                    {
+                        // Do not restart the services every few minutes for an update that keeps failing.
+                        failures[pending!.Version] = failures.GetValueOrDefault(pending.Version) + 1;
+                        if (failures[pending.Version] >= MaxApplyFailures)
+                        {
+                            logger.LogError("[Updater] Giving up on {Version} after {Count} failed attempts", pending.Version, MaxApplyFailures);
+                            state.Quarantine(pending.Version);
+                            state.ClearPending();
+                            Report("idle", $"{pending.Version} was skipped after repeated failures.");
+                        }
+                        else
+                        {
+                            wait = FailureRetry;
+                        }
+                    }
+                    else
+                    {
+                        failures.Remove(pending!.Version);
+                    }
+
                     break;
                 case ApplyAction.Wait:
                     Report("waiting", decision.Reason);

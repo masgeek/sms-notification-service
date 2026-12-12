@@ -28,6 +28,22 @@ public sealed class BusyStatusPipeTests
     }
 
     [Fact]
+    public async Task AClientThatNeverReads_DoesNotBlockOtherClients()
+    {
+        var pipe = UniquePipe();
+        await using var server = new BusyStatusServer(pipe, () =>
+            new BusyStatus("FeeSyncer.Sms", "1.0.0", false, [], DateTimeOffset.UtcNow));
+        server.Start();
+
+        await using var stuck = new System.IO.Pipes.NamedPipeClientStream(".", pipe, System.IO.Pipes.PipeDirection.In, System.IO.Pipes.PipeOptions.Asynchronous);
+        await stuck.ConnectAsync(5000);
+
+        var result = await BusyStatusClient.QueryAsync(pipe, TimeSpan.FromSeconds(5));
+
+        result.Should().NotBeNull();
+    }
+
+    [Fact]
     public async Task Client_ReturnsNullWhenNothingListens()
     {
         var result = await BusyStatusClient.QueryAsync(UniquePipe(), TimeSpan.FromMilliseconds(300));

@@ -6,7 +6,13 @@ public enum ApplyOutcome
 {
     Applied,
     RolledBack,
+
+    /// <summary>A service is busy; nothing was changed. Retry later.</summary>
     Deferred,
+
+    /// <summary>A service did not stop in time; services were restarted unchanged. Counts as a failed attempt.</summary>
+    StopFailed,
+
     Failed,
 }
 
@@ -83,6 +89,9 @@ public sealed class ApplyOrchestrator
         return true;
     }
 
+    private static readonly TimeSpan NullProbeSettle = TimeSpan.FromSeconds(60);
+    private static readonly TimeSpan RecoveryStartGrace = TimeSpan.FromMinutes(5);
+
     public async Task<ApplyResult> ApplyAsync(PendingUpdate pending, TimeSpan healthWindow, CancellationToken ct)
     {
         if (!_layout.IsStaged(pending.Version))
@@ -91,74 +100,148 @@ public sealed class ApplyOrchestrator
             return new ApplyResult(ApplyOutcome.Failed, $"Staged files for {pending.Version} are missing.");
         }
 
+        // Re-check at apply time: a manual install or a quarantine may have happened since staging.
+        var current = _layout.CurrentVersion();
+        if (current is not null && Version.TryParse(current, out var installed) &&
+            Version.TryParse(pending.Version, out var target) && target <= installed)
+        {
+            _state.ClearPending();
+            return new ApplyResult(ApplyOutcome.Failed, $"{pending.Version} is not newer than the installed {current}.");
+        }
+
+        if (_state.LoadQuarantine().Contains(pending.Version))
+        {
+            _state.ClearPending();
+            return new ApplyResult(ApplyOutcome.Failed, $"{pending.Version} is quarantined.");
+        }
+
         if (!await IsIdleAsync(ct).ConfigureAwait(false))
             return new ApplyResult(ApplyOutcome.Deferred, "A service is busy.");
 
-        var previous = _layout.CurrentVersion() ?? pending.From;
+        // Only services that are up now are restarted and health-checked; one that an admin stopped stays stopped.
+        var active = ActiveServices();
+        var previous = current ?? pending.From;
         var attempts = (_state.LoadApply() is { } prior && prior.To == pending.Version ? prior.Attempts : 0) + 1;
-        _state.SaveApply(new ApplyRecord(previous, pending.Version, attempts, _now()));
+        _state.SaveApply(new ApplyRecord(previous, pending.Version, attempts, _now(), [.. active]));
         _state.MarkRestartIntent();
-
-        var stopped = await _restarter.StopAllAsync(_services, ct).ConfigureAwait(false);
-        if (!stopped.Success)
-        {
-            // Nothing was swapped; bring the services back and try again later.
-            await _restarter.StartAllAsync(_services, ct).ConfigureAwait(false);
-            _state.ClearRestartIntent();
-            _state.ClearApply();
-            return new ApplyResult(ApplyOutcome.Deferred, $"{stopped.FailedService} did not stop in time.");
-        }
 
         try
         {
-            _layout.Swap(pending.Version);
+            var stopped = await _restarter.StopAllAsync(_services, ct).ConfigureAwait(false);
+            if (!stopped.Success)
+            {
+                await RestoreServicesAsync(active).ConfigureAwait(false);
+                _state.ClearRestartIntent();
+                _state.ClearApply();
+                return new ApplyResult(ApplyOutcome.StopFailed, $"{stopped.FailedService} did not stop in time.");
+            }
+
+            try
+            {
+                _layout.Swap(pending.Version);
+            }
+            catch (Exception ex) when (ex is not OperationCanceledException)
+            {
+                await RestoreServicesAsync(active).ConfigureAwait(false);
+                _state.ClearRestartIntent();
+                _state.ClearApply();
+                return new ApplyResult(ApplyOutcome.Failed, $"Swap failed: {ex.Message}");
+            }
+
+            var started = await _restarter.StartAllAsync(active, ct).ConfigureAwait(false);
+            if (!started.Success)
+                return await RollBackAsync(pending, previous, active, $"{started.FailedService} did not start", ct).ConfigureAwait(false);
+
+            return await WatchHealthAsync(pending, previous, active, healthWindow, TimeSpan.Zero, ct).ConfigureAwait(false);
         }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException)
+        catch (OperationCanceledException)
         {
-            await _restarter.StartAllAsync(_services, ct).ConfigureAwait(false);
-            _state.ClearRestartIntent();
-            _state.ClearApply();
-            return new ApplyResult(ApplyOutcome.Failed, $"Swap failed: {ex.Message}");
+            // The Updater is being stopped mid-apply. apply.json stays so the next start can finish or roll back,
+            // but the services must never be left stopped.
+            await RestoreServicesAsync(active).ConfigureAwait(false);
+            throw;
         }
-
-        var started = await _restarter.StartAllAsync(_services, ct).ConfigureAwait(false);
-        if (!started.Success)
-            return await RollBackAsync(pending, previous, $"{started.FailedService} did not start", ct).ConfigureAwait(false);
-
-        return await WatchHealthAsync(pending, previous, healthWindow, ct).ConfigureAwait(false);
     }
 
-    /// <summary>Resumes an apply that was interrupted (for example by a reboot): re-checks health or rolls back.</summary>
+    /// <summary>
+    /// Runs when the Updater starts. Repairs a missing <c>current</c> junction, restarts services an interrupted
+    /// apply left stopped, then confirms health or rolls back.
+    /// </summary>
     public async Task<ApplyResult?> RecoverAsync(TimeSpan healthWindow, CancellationToken ct)
     {
         if (_state.LoadApply() is not { } apply)
             return null;
 
+        var active = apply.Active is { Length: > 0 } recorded ? recorded : [.. _services];
+
+        try
+        {
+            if (_layout.CurrentVersion() is null && _layout.IsStaged(apply.From))
+            {
+                AppLogger.Warn("Updater", $"The current junction is missing; restoring {apply.From}.");
+                _layout.Swap(apply.From);
+            }
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            return new ApplyResult(ApplyOutcome.Failed, $"Could not restore the current version: {ex.Message}");
+        }
+
+        if (_state.HasRestartIntent)
+            await RestoreServicesAsync(active).ConfigureAwait(false);
+
         var pending = _state.LoadPending() ?? new PendingUpdate(apply.To, apply.From, apply.StartedAt, false);
         if (_layout.CurrentVersion() != apply.To)
         {
+            // The swap never happened.
             _state.ClearApply();
             _state.ClearRestartIntent();
             return null;
         }
 
         if (apply.Attempts >= 3)
-            return await RollBackAsync(pending, apply.From, "too many unhealthy starts", ct).ConfigureAwait(false);
+            return await RollBackAsync(pending, apply.From, active, "too many unhealthy starts", ct).ConfigureAwait(false);
 
         _state.SaveApply(apply with { Attempts = apply.Attempts + 1 });
-        return await WatchHealthAsync(pending, apply.From, healthWindow, ct).ConfigureAwait(false);
+        return await WatchHealthAsync(pending, apply.From, active, healthWindow, RecoveryStartGrace, ct).ConfigureAwait(false);
     }
 
-    private async Task<ApplyResult> WatchHealthAsync(PendingUpdate pending, string previous, TimeSpan window, CancellationToken ct)
+    private List<string> ActiveServices() =>
+        [.. _services.Where(s => _control.GetStatus(s) is ServiceControllerStatus.Running or ServiceControllerStatus.StartPending)];
+
+    private async Task RestoreServicesAsync(IReadOnlyList<string> active)
     {
-        var deadline = _now() + window;
+        try
+        {
+            await _restarter.StartAllAsync(active, CancellationToken.None).ConfigureAwait(false);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            AppLogger.Warn("Updater", $"Could not restart services: {ex.Message}");
+        }
+    }
+
+    private async Task<ApplyResult> WatchHealthAsync(
+        PendingUpdate pending,
+        string previous,
+        IReadOnlyList<string> active,
+        TimeSpan window,
+        TimeSpan startGrace,
+        CancellationToken ct)
+    {
+        var start = _now();
+        var graceEnd = start + startGrace;
+        var settleEnd = start + NullProbeSettle;
+        var deadline = start + startGrace + window;
+
         while (true)
         {
-            var problem = await FindProblemAsync(pending.Version, ct).ConfigureAwait(false);
+            var now = _now();
+            var problem = await FindProblemAsync(pending.Version, active, now < graceEnd, now >= settleEnd, ct).ConfigureAwait(false);
             if (problem is not null)
-                return await RollBackAsync(pending, previous, problem, ct).ConfigureAwait(false);
+                return await RollBackAsync(pending, previous, active, problem, ct).ConfigureAwait(false);
 
-            if (_now() >= deadline)
+            if (now >= deadline)
                 break;
 
             await _delay(PollInterval, ct).ConfigureAwait(false);
@@ -171,43 +254,73 @@ public sealed class ApplyOrchestrator
         return new ApplyResult(ApplyOutcome.Applied, $"Updated to {pending.Version}.");
     }
 
-    private async Task<string?> FindProblemAsync(string targetVersion, CancellationToken ct)
+    private async Task<string?> FindProblemAsync(
+        string targetVersion,
+        IReadOnlyList<string> active,
+        bool inStartGrace,
+        bool pastSettle,
+        CancellationToken ct)
     {
-        foreach (var service in _services)
+        foreach (var service in active)
         {
             var status = _control.GetStatus(service);
             if (status is null)
-                continue; // optional service not installed
+                continue; // removed meanwhile
 
             if (status != ServiceControllerStatus.Running)
+            {
+                // Delayed-auto services may still be coming up after a reboot.
+                if (inStartGrace && status is ServiceControllerStatus.StartPending or ServiceControllerStatus.Stopped)
+                    continue;
+
                 return $"{service} is {status}";
+            }
 
             var reported = await _probe.QueryAsync(service, ct).ConfigureAwait(false);
-            if (reported is not null && reported.Version != targetVersion)
+            if (reported is null)
+            {
+                if (pastSettle && !inStartGrace)
+                    return $"{service} does not answer its status pipe";
+
+                continue;
+            }
+
+            if (reported.Version != targetVersion)
                 return $"{service} reports {reported.Version}, expected {targetVersion}";
         }
 
         return null;
     }
 
-    private async Task<ApplyResult> RollBackAsync(PendingUpdate pending, string previous, string reason, CancellationToken ct)
+    private async Task<ApplyResult> RollBackAsync(
+        PendingUpdate pending,
+        string previous,
+        IReadOnlyList<string> active,
+        string reason,
+        CancellationToken ct)
     {
         AppLogger.Warn("Updater", $"Rolling back {pending.Version} to {previous}: {reason}");
         _state.Quarantine(pending.Version);
         _state.ClearPending();
 
+        string? failure = null;
         try
         {
             await _restarter.StopAllAsync(_services, ct).ConfigureAwait(false);
             _layout.Swap(previous);
-            await _restarter.StartAllAsync(_services, ct).ConfigureAwait(false);
         }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException)
+        catch (Exception ex) when (ex is not OperationCanceledException)
         {
-            _state.ClearApply();
-            _state.ClearRestartIntent();
-            return new ApplyResult(ApplyOutcome.Failed, $"Rollback failed ({reason}): {ex.Message}");
+            failure = ex.Message;
         }
+        finally
+        {
+            // Whatever happened, bring the services back; with a missing junction RecoverAsync repairs it on next start.
+            await RestoreServicesAsync(active).ConfigureAwait(false);
+        }
+
+        if (failure is not null)
+            return new ApplyResult(ApplyOutcome.Failed, $"Rollback failed ({reason}): {failure}");
 
         _state.ClearApply();
         _state.ClearRestartIntent();

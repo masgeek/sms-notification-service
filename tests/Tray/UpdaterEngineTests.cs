@@ -231,6 +231,30 @@ public sealed class UpdaterEngineTests : IDisposable
     }
 
     [Fact]
+    public async Task Drops_A_Staged_Update_When_The_Manifest_Blocks_That_Version()
+    {
+        Publish();
+        await Create().CheckAndStageAsync(new UpdaterSettings(), _identity, CancellationToken.None);
+        _state.LoadPending().Should().NotBeNull();
+
+        var manifest = JsonSerializer.Serialize(new
+        {
+            schema = 2,
+            sequence = 200,
+            issuedAt = Now.AddMinutes(-1),
+            expiresAt = Now.AddDays(30),
+            channels = new { stable = new { version = "2.0.0", publishedAt = Now, blockedVersions = new[] { "2.0.0" } } },
+        });
+        var bytes = Encoding.UTF8.GetBytes(manifest);
+        _files[ManifestUrl] = bytes;
+        _files[ManifestUrl + ".sig"] = _key.SignData(bytes, HashAlgorithmName.SHA256, DSASignatureFormat.Rfc3279DerSequence);
+
+        await Create().CheckAndStageAsync(new UpdaterSettings(), _identity, CancellationToken.None);
+
+        _state.LoadPending().Should().BeNull();
+    }
+
+    [Fact]
     public async Task Does_Not_Stage_Twice()
     {
         Publish();

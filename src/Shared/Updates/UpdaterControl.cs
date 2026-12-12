@@ -118,29 +118,54 @@ public sealed class UpdaterControlServer : IAsyncDisposable
     {
         while (!ct.IsCancellationRequested)
         {
+            NamedPipeServerStream? server = null;
             try
             {
-                await using var server = CreateServer();
+                server = CreateServer();
                 await server.WaitForConnectionAsync(ct).ConfigureAwait(false);
 
-                using var timeout = CancellationTokenSource.CreateLinkedTokenSource(ct);
-                timeout.CancelAfter(TimeSpan.FromSeconds(5));
-                var line = await ReadCommandAsync(server, timeout.Token).ConfigureAwait(false);
-
-                var reply = line is null ? new ControlReply(false, "Command too long.") : Handle(line, server);
-                await using var writer = new StreamWriter(server, leaveOpen: true) { AutoFlush = true };
-                await writer.WriteLineAsync(JsonSerializer.Serialize(reply)).ConfigureAwait(false);
-                server.WaitForPipeDrain();
-                server.Disconnect();
+                var connection = server;
+                server = null;
+                _ = Task.Run(() => ServeAsync(connection, ct), CancellationToken.None);
             }
             catch (OperationCanceledException) when (ct.IsCancellationRequested)
             {
                 return;
             }
-            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidOperationException or OperationCanceledException)
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidOperationException)
             {
                 AppLogger.Warn("Updater", $"Control pipe error: {ex.Message}");
+                try { await Task.Delay(TimeSpan.FromSeconds(1), ct).ConfigureAwait(false); }
+                catch (OperationCanceledException) { return; }
             }
+            finally
+            {
+                if (server is not null)
+                    await server.DisposeAsync().ConfigureAwait(false);
+            }
+        }
+    }
+
+    private async Task ServeAsync(NamedPipeServerStream server, CancellationToken ct)
+    {
+        try
+        {
+            using var timeout = CancellationTokenSource.CreateLinkedTokenSource(ct);
+            timeout.CancelAfter(TimeSpan.FromSeconds(5));
+            var line = await ReadCommandAsync(server, timeout.Token).ConfigureAwait(false);
+            var reply = line is null ? new ControlReply(false, "Command too long.") : Handle(line, server);
+
+            await using var writer = new StreamWriter(server, leaveOpen: true) { AutoFlush = true };
+            await writer.WriteLineAsync(JsonSerializer.Serialize(reply).AsMemory(), timeout.Token).ConfigureAwait(false);
+            await PipeDrain.WaitAsync(server, TimeSpan.FromSeconds(2)).ConfigureAwait(false);
+        }
+        catch (Exception ex) when (ex is IOException or OperationCanceledException or ObjectDisposedException or InvalidOperationException)
+        {
+            // Client went away, was too slow or sent nothing.
+        }
+        finally
+        {
+            await server.DisposeAsync().ConfigureAwait(false);
         }
     }
 

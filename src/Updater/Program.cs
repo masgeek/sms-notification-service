@@ -34,9 +34,11 @@ if (install is null)
 }
 
 var stateDir = Path.Combine(ConfigPathResolver.GetProgramDataDir(), "Updates");
+StateDirectory.Secure(stateDir);
 var paths = new UpdaterPaths(install.AppRoot, stateDir);
 var services = new[] { Constants.ServiceName, Constants.AgentServiceName };
 
+builder.Services.AddWindowsService(options => options.ServiceName = Constants.UpdaterServiceName);
 builder.Services.AddSingleton(install);
 builder.Services.AddSingleton(paths);
 builder.Services.AddSingleton<UpdateStateStore>();

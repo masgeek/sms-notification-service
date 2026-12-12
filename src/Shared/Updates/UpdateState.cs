@@ -4,7 +4,7 @@ namespace FeeSyncer.Shared;
 
 public sealed record PendingUpdate(string Version, string From, DateTimeOffset StagedAt, bool Urgent);
 
-public sealed record ApplyRecord(string From, string To, int Attempts, DateTimeOffset StartedAt);
+public sealed record ApplyRecord(string From, string To, int Attempts, DateTimeOffset StartedAt, string[]? Active = null);
 
 /// <summary>Small JSON state files in the Updater's ProgramData directory, written atomically.</summary>
 public sealed class UpdateStateStore

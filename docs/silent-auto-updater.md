@@ -71,6 +71,11 @@ It registers the `FeeSyncer.Updater` service (Servy, `sc.exe` fallback) and crea
 - Status: `C:\ProgramData\Munywele\FeeSyncer\Updates\status.json`, logs `...\logs\` (`[Updater]` prefix), and the Tray window.
 - Control from the Tray (check now, update now, pause) needs an administrator token; reading status does not. Pause is capped at 24 hours per request.
 
+## Known limits
+- `requiresRuntime` is not enforced: the Updater does not yet detect the installed .NET runtime, so a framework-flavor release that sets it is deferred. The release scripts do not emit it today.
+- Tray control needs an elevated administrator token; a UAC-filtered admin Tray gets "Administrator rights are required".
+- A service that is running but was started by a pre-updater build has no status pipe and counts as busy, so it is never restarted by the Updater.
+
 ## Troubleshooting
 | Symptom | Check |
 |---|---|

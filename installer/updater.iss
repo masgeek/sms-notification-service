@@ -58,7 +58,8 @@ Name: "english"; MessagesFile: "compiler:Default.isl"
 [Dirs]
 Name: "{app}"; Permissions: admins-full system-full everyone-readexec
 Name: "{commonappdata}\{#ConfigDir}\logs"; Permissions: admins-full system-full everyone-readexec
-; Staged payloads and state: nothing but administrators and SYSTEM may write here.
+; Staged payloads and state. The Updater cuts inheritance and restricts this folder to SYSTEM and
+; administrators itself on every start (StateDirectory.Secure); [Dirs] cannot disable inheritance.
 Name: "{commonappdata}\{#ConfigDir}\Updates"; Permissions: admins-full system-full
 
 [Files]

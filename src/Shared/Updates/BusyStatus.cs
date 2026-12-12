@@ -36,14 +36,16 @@ public sealed class BusyStatusServer : IAsyncDisposable
     {
         while (!ct.IsCancellationRequested)
         {
+            NamedPipeServerStream? server = null;
             try
             {
-                await using var server = CreateServer();
+                server = CreateServer();
                 await server.WaitForConnectionAsync(ct).ConfigureAwait(false);
-                await JsonSerializer.SerializeAsync(server, _snapshot(), cancellationToken: ct).ConfigureAwait(false);
-                await server.FlushAsync(ct).ConfigureAwait(false);
-                server.WaitForPipeDrain();
-                server.Disconnect();
+
+                // Each client is served on its own task so one that never reads cannot block the accept loop.
+                var connection = server;
+                server = null;
+                _ = Task.Run(() => ServeAsync(connection, ct), CancellationToken.None);
             }
             catch (OperationCanceledException) when (ct.IsCancellationRequested)
             {
@@ -55,6 +57,31 @@ public sealed class BusyStatusServer : IAsyncDisposable
                 try { await Task.Delay(TimeSpan.FromSeconds(1), ct).ConfigureAwait(false); }
                 catch (OperationCanceledException) { return; }
             }
+            finally
+            {
+                if (server is not null)
+                    await server.DisposeAsync().ConfigureAwait(false);
+            }
+        }
+    }
+
+    private async Task ServeAsync(NamedPipeServerStream server, CancellationToken ct)
+    {
+        try
+        {
+            using var timeout = CancellationTokenSource.CreateLinkedTokenSource(ct);
+            timeout.CancelAfter(TimeSpan.FromSeconds(3));
+            await JsonSerializer.SerializeAsync(server, _snapshot(), cancellationToken: timeout.Token).ConfigureAwait(false);
+            await server.FlushAsync(timeout.Token).ConfigureAwait(false);
+            await PipeDrain.WaitAsync(server, TimeSpan.FromSeconds(2)).ConfigureAwait(false);
+        }
+        catch (Exception ex) when (ex is IOException or OperationCanceledException or ObjectDisposedException or InvalidOperationException)
+        {
+            // Client went away or did not read in time; nothing to report.
+        }
+        finally
+        {
+            await server.DisposeAsync().ConfigureAwait(false);
         }
     }
 
@@ -91,6 +118,19 @@ public sealed class BusyStatusServer : IAsyncDisposable
         }
 
         _cts.Dispose();
+    }
+}
+
+internal static class PipeDrain
+{
+    /// <summary>
+    /// Waits for the client to read what was written, but never longer than <paramref name="limit"/>.
+    /// WaitForPipeDrain itself cannot be cancelled; disposing the pipe afterwards unblocks it.
+    /// </summary>
+    public static async Task WaitAsync(NamedPipeServerStream server, TimeSpan limit)
+    {
+        var drain = Task.Run(server.WaitForPipeDrain);
+        await Task.WhenAny(drain, Task.Delay(limit)).ConfigureAwait(false);
     }
 }
 
