@@ -11,14 +11,16 @@ on:
   #     - "docs/**"
   workflow_dispatch:
 
+# One run per ref: a newer push cancels the older run, including the installer jobs.
+concurrency:
+  group: tests-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   test:
     name: .NET Tests
     runs-on: windows-latest
     timeout-minutes: 15
-    concurrency:
-      cancel-in-progress: true
-      group: test-${{ github.ref }}
 
     steps:
       - name: Checkout code

@@ -3,9 +3,14 @@ name: .NET Agent Tests
 on:
   pull_request:
 
+concurrency:
+  group: agent-tests-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   test-agent:
     runs-on: windows-latest
+    timeout-minutes: 15
 
     steps:
       - name: Checkout
@@ -15,6 +20,8 @@ jobs:
         uses: actions/setup-dotnet@v6
         with:
           dotnet-version: '10.0.x'
+          cache: true
+          cache-dependency-path: "**/packages.lock.json"
 
       - name: Restore
         run: dotnet restore tests/Agent/FeeSyncer.Agent.Tests.csproj
