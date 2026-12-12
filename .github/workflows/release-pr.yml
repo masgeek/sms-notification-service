@@ -7,6 +7,11 @@ on:
     branches:
       - develop
   workflow_dispatch:
+    inputs:
+      force:
+        description: "Open the release PR even if no release-relevant files changed"
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -47,13 +52,37 @@ jobs:
       #     gh label create release --color "0E8A16" --description "Automated release PR" --force
       #     gh label create automated --color "5319E7" --description "Created by a workflow" --force
 
+      # Only shipped code opens or updates a release PR; docs, tests and workflow-only changes do not.
+      # Compared with main so changes that were already released do not count again.
+      - name: Detect release-relevant changes
+        id: changes
+        env:
+          FORCE: ${{ inputs.force }}
+        run: |
+          set -euo pipefail
+          BASE=$(git merge-base origin/main HEAD 2>/dev/null || true)
+          NEEDED=false
+          if [ "${FORCE:-false}" = "true" ]; then
+            NEEDED=true; REASON="forced via workflow_dispatch"
+          elif [ -z "$BASE" ]; then
+            NEEDED=true; REASON="no main branch to compare with"
+          elif bash .github/scripts/code-changed.sh "$BASE"; then
+            NEEDED=true; REASON="release-relevant files changed since main"
+          else
+            REASON="only non-release files changed since main"
+          fi
+          echo "release_needed=$NEEDED" >> "$GITHUB_OUTPUT"
+          echo "Release PR needed: $NEEDED ($REASON)" | tee -a "$GITHUB_STEP_SUMMARY"
+
       - name: Get latest tag
+        if: steps.changes.outputs.release_needed == 'true'
         id: tag
         run: |
           TAG=$(git describe --tags --abbrev=0 2>/dev/null || echo "none")
           echo "latest=$TAG" >> "$GITHUB_OUTPUT"
 
       - name: Generate release notes
+        if: steps.changes.outputs.release_needed == 'true'
         id: notes
         run: |
           if [ "${{ steps.tag.outputs.latest }}" != "none" ]; then
@@ -113,6 +142,7 @@ jobs:
           } >> "$GITHUB_OUTPUT"
 
       - name: Create or update Pull Request
+        if: steps.changes.outputs.release_needed == 'true'
         uses: devops-infra/action-pull-request@v1.4.0
         with:
           github_token: ${{ steps.app-token.outputs.token }}
