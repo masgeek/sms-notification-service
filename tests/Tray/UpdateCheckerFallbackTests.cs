@@ -20,7 +20,7 @@ public sealed class UpdateCheckerFallbackTests
                 : JsonResponse(CreateManifest(
                     "https://github.com/masgeek/sms-notification-service/releases/download/v99.0.0/FeeSyncer-Setup-99.0.0.exe"));
         }));
-        using var checker = new UpdateChecker(http);
+        using var checker = new UpdateChecker(http, new ManifestSignatureVerifier([]));
 
         var result = await checker.CheckAsync(notifyAvailable: false);
 
@@ -40,7 +40,7 @@ public sealed class UpdateCheckerFallbackTests
             return JsonResponse(CreateManifest(
                 "https://s3.munywele.co.ke/fee-syncer/99.0.0/FeeSyncer-Setup-99.0.0.exe"));
         }));
-        using var checker = new UpdateChecker(http);
+        using var checker = new UpdateChecker(http, new ManifestSignatureVerifier([]));
 
         var result = await checker.CheckAsync(notifyAvailable: false);
 

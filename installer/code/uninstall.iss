@@ -5,6 +5,10 @@ var
 begin
   Log('=== Uninstall started ===');
 
+  { Remove the junction first so nothing can follow it into a version folder. The folders are removed by [UninstallDelete]. }
+  if DirExists(ExpandConstant('{app}\current')) then
+    RunCmd(ExpandConstant('{cmd}'), '/C rmdir "' + ExpandConstant('{app}\current') + '"');
+
   Log('Closing tray app...');
   Exec('taskkill.exe', '/f /im {#TrayAppName}.exe', '', SW_HIDE, ewWaitUntilTerminated, ExitCode);
   if ExitCode = 0 then
@@ -61,14 +65,18 @@ begin
   else
     Log('Tray app registry entry not found — skipping.');
 
-  PreserveCfg := MsgBox(
-    'Do you want to preserve the configuration and log files?' + #13#10 + #13#10 +
-    'Location: ' + ExpandConstant('{commonappdata}\{#ConfigDir}') + #13#10 + #13#10 +
-    'Click Yes to keep files for future reinstall.' + #13#10 +
-    'Click No to remove all files.',
-    mbConfirmation,
-    MB_YESNO or MB_DEFBUTTON2
-  );
+  { Silent uninstalls must never delete configuration, tokens or logs. }
+  if UninstallSilent then
+    PreserveCfg := IDYES
+  else
+    PreserveCfg := MsgBox(
+      'Do you want to preserve the configuration and log files?' + #13#10 + #13#10 +
+      'Location: ' + ExpandConstant('{commonappdata}\{#ConfigDir}') + #13#10 + #13#10 +
+      'Click Yes to keep files for future reinstall.' + #13#10 +
+      'Click No to remove all files.',
+      mbConfirmation,
+      MB_YESNO or MB_DEFBUTTON2
+    );
 
   if PreserveCfg = IDNO then
   begin

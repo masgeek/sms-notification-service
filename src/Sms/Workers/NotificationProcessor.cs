@@ -18,6 +18,9 @@ public sealed class NotificationProcessor
 
     public int InFlightCount => _inFlightCount;
 
+    /// <summary>True while a batch holds the processing lock or a send is in flight.</summary>
+    public bool IsBusy => _processingLock.CurrentCount == 0 || _inFlightCount > 0;
+
     public NotificationProcessor(ILogger<NotificationProcessor> logger, INotificationRepository repository, ISmsSender smsSender)
     {
         _logger = logger;
@@ -27,7 +30,17 @@ public sealed class NotificationProcessor
 
     public async Task ProcessPendingAsync(CancellationToken stoppingToken)
     {
-        if (!await _processingLock.WaitAsync(0, stoppingToken))
+        bool acquired;
+        try
+        {
+            acquired = await _processingLock.WaitAsync(0, stoppingToken);
+        }
+        catch (OperationCanceledException)
+        {
+            return;
+        }
+
+        if (!acquired)
         {
             _logger.LogDebug("[Queue] Batch already in progress, skipping this event");
             return;
@@ -54,7 +67,15 @@ public sealed class NotificationProcessor
                     break;
                 }
 
-                await ProcessNotification(notification);
+                try
+                {
+                    await ProcessNotification(notification);
+                }
+                catch (Exception ex)
+                {
+                    // Keep going: one failed status write must not strand the rest of the batch.
+                    _logger.LogError(ex, "[Queue] Failed to process notification {Id}; continuing with the batch", notification.Id);
+                }
             }
         }
         catch (Exception ex)
@@ -64,6 +85,25 @@ public sealed class NotificationProcessor
         finally
         {
             _processingLock.Release();
+        }
+    }
+
+    private async Task UpdateStatusWithRetryAsync(long notificationId, NotificationStatus status)
+    {
+        const int maxAttempts = 3;
+        for (var attempt = 1; ; attempt++)
+        {
+            try
+            {
+                await _repository.UpdateStatusAsync(notificationId, status);
+                return;
+            }
+            catch (Exception ex) when (attempt < maxAttempts)
+            {
+                _logger.LogWarning(ex, "[Queue] Failed to mark notification {Id} as {Status} (attempt {Attempt}/{Max})",
+                    notificationId, status, attempt, maxAttempts);
+                await Task.Delay(TimeSpan.FromMilliseconds(200 * attempt));
+            }
         }
     }
 
@@ -79,7 +119,9 @@ public sealed class NotificationProcessor
 
             if (result.Success)
             {
-                await _repository.UpdateStatusAsync(notifId, NotificationStatus.PROCESSED);
+                // The SMS has been delivered; a failed status write would cause a duplicate
+                // send on the next poll, so retry the write before giving up.
+                await UpdateStatusWithRetryAsync(notifId, NotificationStatus.PROCESSED);
                 return;
             }
 

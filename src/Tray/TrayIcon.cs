@@ -18,6 +18,7 @@ internal sealed class TrayIcon : IDisposable
     private readonly UpdateChecker _updater;
     private readonly TaskbarIcon _icon;
     private readonly DispatcherTimer _statusTimer;
+    private ServiceControllerStatus _lastNotifiedStatus = (ServiceControllerStatus)(-1);
 
     private ControlPanel? _controlPanel;
 
@@ -56,10 +57,12 @@ internal sealed class TrayIcon : IDisposable
 
         Application.Current.Dispatcher.Invoke(() =>
         {
-            _icon.Icon = CreateIcon(info.Status);
+            SetIcon(info.Status);
             _icon.ToolTipText = $"FeeSyncer.Sms — {StatusHelper.FormatStatus(info.Status)} (v{info.Version})";
 
-            if (info.Status == ServiceControllerStatus.Stopped)
+            var previous = _lastNotifiedStatus;
+            _lastNotifiedStatus = info.Status;
+            if (info.Status == ServiceControllerStatus.Stopped && previous != ServiceControllerStatus.Stopped)
             {
                 _icon.ShowNotification(
                     "Service Stopped",
@@ -82,12 +85,26 @@ internal sealed class TrayIcon : IDisposable
         });
     }
 
-    private void UpdateIcon() => _icon.Icon = CreateIcon(_monitor.Current.Status);
+    private void UpdateIcon() => SetIcon(_monitor.Current.Status);
+
+    private void SetIcon(ServiceControllerStatus status)
+    {
+        var previous = _icon.Icon;
+        _icon.Icon = CreateIcon(status);
+        // Each icon owns a native handle; release the one we just replaced.
+        previous?.Dispose();
+    }
 
     private void ShowStatusWindow()
     {
         var dialog = new StatusWindow(_monitor);
         dialog.ShowDialog();
+    }
+
+    private static void ShowUpdaterWindow()
+    {
+        var window = new UpdaterWindow();
+        window.ShowDialog();
     }
 
     private void ShowControlPanel()
@@ -199,6 +216,7 @@ internal sealed class TrayIcon : IDisposable
         menu.Items.Add(new MenuItem { Header = "Restart Service", Command = new DelegateCommand(_ => _monitor.RestartService()) });
         menu.Items.Add(new Separator());
         menu.Items.Add(new MenuItem { Header = "Check for Updates", Command = new DelegateCommand(_ => CheckForUpdates()) });
+        menu.Items.Add(new MenuItem { Header = "Automatic Updates", Command = new DelegateCommand(_ => ShowUpdaterWindow()) });
         menu.Items.Add(new MenuItem { Header = "About FeeSyncer", Command = new DelegateCommand(_ => ShowAbout()) });
         menu.Items.Add(new Separator());
         menu.Items.Add(new MenuItem { Header = "Exit", Command = new DelegateCommand(_ => Exit()) });
@@ -239,7 +257,7 @@ internal sealed class TrayIcon : IDisposable
             _ => Color.FromArgb(234, 179, 8)
         };
 
-        var bitmap = new Bitmap(16, 16);
+        using var bitmap = new Bitmap(16, 16);
         using var graphics = Graphics.FromImage(bitmap);
         graphics.SmoothingMode = System.Drawing.Drawing2D.SmoothingMode.AntiAlias;
         graphics.Clear(Color.Transparent);
@@ -250,8 +268,22 @@ internal sealed class TrayIcon : IDisposable
         using var pen = new Pen(Color.FromArgb(80, 0, 0, 0), 1);
         graphics.DrawEllipse(pen, 1, 1, 14, 14);
 
-        return Icon.FromHandle(bitmap.GetHicon());
+        // Icon.FromHandle does not own the HICON; clone it so the native handle can be released.
+        var handle = bitmap.GetHicon();
+        try
+        {
+            using var temp = Icon.FromHandle(handle);
+            return (Icon)temp.Clone();
+        }
+        finally
+        {
+            DestroyIcon(handle);
+        }
     }
+
+    [System.Runtime.InteropServices.DllImport("user32.dll", SetLastError = true)]
+    [return: System.Runtime.InteropServices.MarshalAs(System.Runtime.InteropServices.UnmanagedType.Bool)]
+    private static extern bool DestroyIcon(IntPtr handle);
 
     public void Dispose()
     {

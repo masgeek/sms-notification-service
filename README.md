@@ -245,10 +245,9 @@ startup is selected.
 
 ## CI/CD
 
-- `.github/workflows/tests.yml` runs on non-documentation pushes and manual dispatch.
-- `.github/workflows/agent-tests.yml` runs Agent tests on pushes to `main`/`develop` and on pull requests.
-- Successful Tests runs on `develop` can create or update a release PR to `main`.
-- Successful Tests runs on `main` can publish four ZIPs, two installers, and an update manifest to the public GitHub release, while the two installer executables are also published to the public S3 update channel.
+- `.github/workflows/ci.yml` runs on non-documentation pushes and manual dispatch.
+- Successful CI runs on `develop` can create or update a release PR to `main`.
+- Successful CI runs on `main` can publish four ZIPs, two installers, and an update manifest to the public GitHub release, while the two installer executables are also published to the public S3 update channel.
 
 Public update metadata is available at
 `https://s3.munywele.co.ke/fee-syncer/latest.json`. Versioned artifacts are

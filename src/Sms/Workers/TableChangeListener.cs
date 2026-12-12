@@ -30,12 +30,15 @@ public sealed class TableChangeListener : BackgroundService
         {
             await _processor.ProcessPendingAsync(stoppingToken);
 
-            _listener.Start();
-            _logger.LogInformation("[Listener] SqlDependency started, registering query...");
+            _logger.LogInformation("[Listener] Registering SqlDependency query...");
 
             await _listener.RegisterQueryWithRetryAsync(
                 onChanges: () => _ = _processor.ProcessPendingAsync(stoppingToken),
                 stoppingToken: stoppingToken);
+        }
+        catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
+        {
+            return;
         }
         catch (Exception ex)
         {
@@ -48,9 +51,16 @@ public sealed class TableChangeListener : BackgroundService
             using var sweepTimer = new PeriodicTimer(ReRegistrationSweepInterval);
             while (await sweepTimer.WaitForNextTickAsync(stoppingToken))
             {
-                await _listener.EnsureRegisteredAsync(
-                    onChanges: () => _ = _processor.ProcessPendingAsync(stoppingToken),
-                    stoppingToken: stoppingToken);
+                try
+                {
+                    await _listener.EnsureRegisteredAsync(
+                        onChanges: () => _ = _processor.ProcessPendingAsync(stoppingToken),
+                        stoppingToken: stoppingToken);
+                }
+                catch (Exception ex) when (ex is not OperationCanceledException)
+                {
+                    _logger.LogWarning(ex, "[Listener] Re-registration sweep failed; will retry");
+                }
             }
         }
         catch (OperationCanceledException)
@@ -63,8 +73,8 @@ public sealed class TableChangeListener : BackgroundService
     {
         _logger.LogInformation("[Listener] Stopping table change listener...");
 
-        _listener.Stop();
-        _logger.LogInformation("[Listener] SqlDependency listener stopped");
+        // Cancel the stopping token first so in-progress batches stop after the current send.
+        await base.StopAsync(cancellationToken);
 
         var timeout = TimeSpan.FromSeconds(ShutdownTimeoutSeconds);
         var deadline = DateTime.UtcNow + timeout;
@@ -72,7 +82,14 @@ public sealed class TableChangeListener : BackgroundService
         while (_processor.InFlightCount > 0 && DateTime.UtcNow < deadline)
         {
             _logger.LogInformation("[Listener] Waiting for {Count} in-flight send(s)...", _processor.InFlightCount);
-            await Task.Delay(500, cancellationToken);
+            try
+            {
+                await Task.Delay(500, cancellationToken);
+            }
+            catch (OperationCanceledException)
+            {
+                break;
+            }
         }
 
         if (_processor.InFlightCount > 0)
@@ -80,6 +97,7 @@ public sealed class TableChangeListener : BackgroundService
         else
             _logger.LogInformation("[Listener] All operations completed cleanly");
 
-        await base.StopAsync(cancellationToken);
+        _listener.Stop();
+        _logger.LogInformation("[Listener] SqlDependency listener stopped");
     }
 }

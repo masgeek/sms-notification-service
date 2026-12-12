@@ -71,7 +71,7 @@ ArchitecturesAllowed=x64os
 PrivilegesRequired=admin
 PrivilegesRequiredOverridesAllowed=dialog
 SetupIconFile=..\src\Tray\favicon.ico
-UninstallDisplayIcon={app}\FeeSyncer.Sms.exe
+UninstallDisplayIcon={app}\current\FeeSyncer.Sms.exe
 UninstallDisplayName={#MyAppName} {#MyAppVersion}
 WizardStyle=modern
 WizardSizePercent=110
@@ -99,21 +99,21 @@ Name: "{commonappdata}\{#ConfigDir}\logs"; Permissions: admins-full system-full 
 ;           Tray app binaries are always copied; shortcut/registry are optional
 ; ============================================================================
 [Files]
-Source: "..\build\service\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs; Excludes: "appsettings.Development.json"
-Source: "..\build\agent\*"; DestDir: "{app}\{#AgentDir}"; Flags: ignoreversion recursesubdirs createallsubdirs; Excludes: "appsettings.Development.json"
-Source: "..\build\tray\*"; DestDir: "{app}\{#TrayDir}"; Flags: ignoreversion recursesubdirs createallsubdirs; Excludes: "appsettings.Development.json"
-Source: "..\build\console\*"; DestDir: "{app}\{#ConsoleDir}"; Flags: ignoreversion recursesubdirs createallsubdirs; Excludes: "appsettings.Development.json"
+Source: "..\build\service\*"; DestDir: "{app}\versions\{#MyAppVersion}"; Flags: ignoreversion recursesubdirs createallsubdirs; Excludes: "appsettings.Development.json"
+Source: "..\build\agent\*"; DestDir: "{app}\versions\{#MyAppVersion}\{#AgentDir}"; Flags: ignoreversion recursesubdirs createallsubdirs; Excludes: "appsettings.Development.json"
+Source: "..\build\tray\*"; DestDir: "{app}\versions\{#MyAppVersion}\{#TrayDir}"; Flags: ignoreversion recursesubdirs createallsubdirs; Excludes: "appsettings.Development.json"
+Source: "..\build\console\*"; DestDir: "{app}\versions\{#MyAppVersion}\{#ConsoleDir}"; Flags: ignoreversion recursesubdirs createallsubdirs; Excludes: "appsettings.Development.json"
 
 ; ============================================================================
 ; [Icons] - Start Menu shortcut
 ; ============================================================================
 [Icons]
-Name: "{group}\{#MyAppName}"; Filename: "{app}\{#TrayDir}\{#TrayAppName}.exe"; Comment: "Open SMS Notification Service tray app"; Check: ShouldInstallTrayApp
+Name: "{group}\{#MyAppName}"; Filename: "{app}\current\{#TrayDir}\{#TrayAppName}.exe"; Comment: "Open SMS Notification Service tray app"; Check: ShouldInstallTrayApp
 
 ; Startup folder (all-users — matches admin install mode)
 Name: "{commonstartup}\{#TrayAppDisplay}"; \
-    Filename: "{app}\{#TrayDir}\{#TrayAppName}.exe"; \
-    WorkingDir: "{app}\{#TrayDir}"; \
+    Filename: "{app}\current\{#TrayDir}\{#TrayAppName}.exe"; \
+    WorkingDir: "{app}\current\{#TrayDir}"; \
     Comment: "Start SMS Notification Service Tray"; \
     Check: ShouldInstallTrayApp
     
@@ -124,6 +124,18 @@ Name: "{group}\Uninstall {#MyAppName}"; Filename: "{uninstallexe}"
 ; ============================================================================
 ;[Registry]
 ;Root: HKCU; Subkey: "Software\Microsoft\Windows\CurrentVersion\Run"; ValueType: string; ValueName: "{#TrayAppName}"; ValueData: """{app}\{#TrayDir}\{#TrayAppName}.exe"""; Flags: uninsdeletevalue; Check: ShouldInstallTrayApp
+
+[Registry]
+; Contract with the separately installed FeeSyncer Updater (docs/silent-auto-updater-plan.md, 3B).
+; LayoutVersion 1 = versioned layout ({app}\versions\<ver> + {app}\current junction); the Updater only acts on it.
+Root: HKLM; Subkey: "SOFTWARE\Munywele\FeeSyncer"; ValueType: string; ValueName: "InstallPath"; ValueData: "{app}"; Flags: uninsdeletevalue
+Root: HKLM; Subkey: "SOFTWARE\Munywele\FeeSyncer"; ValueType: string; ValueName: "InstalledVersion"; ValueData: "{#MyAppVersion}"; Flags: uninsdeletevalue
+Root: HKLM; Subkey: "SOFTWARE\Munywele\FeeSyncer"; ValueType: string; ValueName: "Flavor"; ValueData: "SelfContained"; Flags: uninsdeletevalue
+Root: HKLM; Subkey: "SOFTWARE\Munywele\FeeSyncer"; ValueType: dword; ValueName: "LayoutVersion"; ValueData: 1; Flags: uninsdeletevalue
+
+[UninstallDelete]
+; Versions staged later by the Updater are not in the uninstall log.
+Type: filesandordirs; Name: "{app}\versions"
 
 ; ============================================================================
 ; [Code] - Pascal Script (modular includes)

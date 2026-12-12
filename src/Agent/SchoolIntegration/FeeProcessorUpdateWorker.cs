@@ -4,7 +4,7 @@ using FeeSyncer.Shared;
 
 namespace FeeSyncer.Agent.SchoolIntegration;
 
-internal sealed class FeeProcessorUpdateWorker(IOptions<AgentOptions> options) : BackgroundService
+internal sealed class FeeProcessorUpdateWorker(IOptions<AgentOptions> options, BusyTracker busy) : BackgroundService
 {
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
@@ -14,7 +14,8 @@ internal sealed class FeeProcessorUpdateWorker(IOptions<AgentOptions> options) :
             {
                 try
                 {
-                    await RunUpdateAsync(stoppingToken);
+                    using (busy.Begin("fee-processor-deploy"))
+                        await RunUpdateAsync(stoppingToken);
                 }
                 catch (Exception exception)
                 {
@@ -26,7 +27,15 @@ internal sealed class FeeProcessorUpdateWorker(IOptions<AgentOptions> options) :
             var interval = FeeProcessorInterval.TryParse(settings.FeeProcessorUpdateInterval, out var parsed)
                 ? parsed
                 : TimeSpan.FromHours(Math.Max(1, settings.FeeProcessorUpdateIntervalHours));
-            await Task.Delay(interval, stoppingToken);
+            // Task.Delay rejects delays above ~49.7 days, so wait out long intervals in chunks.
+            var maxChunk = TimeSpan.FromDays(30);
+            var remaining = interval;
+            while (remaining > TimeSpan.Zero)
+            {
+                var chunk = remaining > maxChunk ? maxChunk : remaining;
+                await Task.Delay(chunk, stoppingToken);
+                remaining -= chunk;
+            }
         }
     }
 
