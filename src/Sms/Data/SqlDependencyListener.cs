@@ -10,6 +10,8 @@ public sealed class SqlDependencyListener : IDisposable
 
     private const int MaxReRegisterAttempts = 5;
     private volatile bool _registered;
+    private readonly object _startLock = new();
+    private bool _started;
 
     public bool IsRegistered => _registered;
 
@@ -21,12 +23,26 @@ public sealed class SqlDependencyListener : IDisposable
 
     public void Start()
     {
-        SqlDependency.Start(_connectionString);
+        lock (_startLock)
+        {
+            if (_started)
+                return;
+
+            SqlDependency.Start(_connectionString);
+            _started = true;
+        }
     }
 
     public void Stop()
     {
-        SqlDependency.Stop(_connectionString);
+        lock (_startLock)
+        {
+            if (!_started)
+                return;
+
+            SqlDependency.Stop(_connectionString);
+            _started = false;
+        }
     }
 
     public void Dispose()
@@ -66,6 +82,8 @@ public sealed class SqlDependencyListener : IDisposable
         {
             try
             {
+                // Idempotent; retried here so a failed start (e.g. SQL Server down at boot) recovers.
+                Start();
                 RegisterQuery(onChanges, stoppingToken);
                 return;
             }
@@ -111,13 +129,25 @@ public sealed class SqlDependencyListener : IDisposable
                 _logger.LogDebug("[Listener] Subscription confirmation — Type: {Type}, Info: {Info}", e.Type, e.Info);
             }
 
-            if (!stoppingToken.IsCancellationRequested)
+            // A Subscribe-type event means the subscription itself failed (e.g. Service Broker
+            // disabled); re-registering immediately would spin, so leave it to the periodic sweep.
+            if (!stoppingToken.IsCancellationRequested && e.Type != SqlNotificationType.Subscribe)
             {
                 _ = EnsureRegisteredAsync(onChanges, stoppingToken);
             }
         };
 
-        command.ExecuteReader();
+        // Mark registered before executing: the notification can fire as soon as the
+        // command runs, and OnChange must be able to clear the flag afterwards.
         _registered = true;
+        try
+        {
+            using var reader = command.ExecuteReader();
+        }
+        catch
+        {
+            _registered = false;
+            throw;
+        }
     }
 }

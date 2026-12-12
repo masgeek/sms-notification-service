@@ -58,13 +58,14 @@ internal sealed class MqttAgentConnection(
                     var sessionPresent = await ConnectAndSubscribeAsync(client, stoppingToken);
                     state.SetConnected(true);
                     AgentMetrics.MqttConnected();
-                    retrySeconds = Math.Max(1, options.Value.MqttReconnectMinSeconds);
                     wakeSignal.Signal();
                     AgentMetrics.MqttCheckTriggered();
                     eventQueue.PublishHello(
                         VersionHelper.GetCurrentVersion(),
                         ["students.snapshot.v1", "fees.snapshot.v1", "payments.record.v1"]);
                     await PublishPresenceAsync(client, "online", stoppingToken);
+                    // Reset backoff only once the broker has accepted a publish, so ACL rejections don't reconnect every second.
+                    retrySeconds = Math.Max(1, options.Value.MqttReconnectMinSeconds);
                     logger.LogInformation("MQTT connected and subscribed. SessionPresent={SessionPresent}", sessionPresent);
                     await PublishEventsUntilDisconnectedAsync(client, stoppingToken);
                 }
@@ -133,10 +134,19 @@ internal sealed class MqttAgentConnection(
         var clientId = string.IsNullOrWhiteSpace(agentOptions.MqttClientId)
             ? "fee-syncer-agent-" + TopicKey(agentOptions.AgentToken)[..24]
             : agentOptions.MqttClientId;
+        var brokerUri = new Uri(BuildBrokerUri(agentOptions));
+        if (string.IsNullOrWhiteSpace(agentOptions.MqttUsername)
+            && brokerUri.Scheme == Uri.UriSchemeWs
+            && !brokerUri.IsLoopback)
+        {
+            throw new InvalidOperationException(
+                "Refusing to send the agent token as the MQTT username over an unencrypted ws:// broker connection. Use wss:// or set MqttUsername.");
+        }
+
         var offlinePresence = SerializePresence("offline");
         var clientOptions = new MqttClientOptionsBuilder()
             .WithClientId(clientId)
-            .WithWebSocketServer(webSocket => webSocket.WithUri(BuildBrokerUri(agentOptions)))
+            .WithWebSocketServer(webSocket => webSocket.WithUri(brokerUri.AbsoluteUri))
             .WithCredentials(
                 string.IsNullOrWhiteSpace(agentOptions.MqttUsername) ? agentOptions.AgentToken : agentOptions.MqttUsername,
                 agentOptions.MqttPassword)

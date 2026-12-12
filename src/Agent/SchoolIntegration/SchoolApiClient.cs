@@ -303,7 +303,7 @@ internal sealed class SchoolApiClient(HttpClient httpClient, IOptions<AgentOptio
         [property: JsonPropertyName("expires")] double Expires = 0);
 }
 
-internal sealed class SchoolApiException(string failureCode) : Exception
+internal sealed class SchoolApiException(string failureCode) : Exception($"School API request failed: {failureCode}")
 {
     public string FailureCode { get; } = failureCode;
 }
