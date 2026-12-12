@@ -8,7 +8,7 @@
 
 ## 0. Summary
 
-Add a SYSTEM-level **`FeeSyncer.Updater` Windows service** that checks, downloads and verifies new FeeSyncer versions unattended, **stages** them side by side (`versions\<ver>`, with a `current` junction that Servy points at), and **applies them at the next natural restart**, or in a forced, drained restart inside the maintenance window if an update has been pending too long (section 3A). The full installer is reserved for releases that change service registration. There is no UI and no logged-in user requirement. The Tray becomes a status display and a "check/update now" remote control that talks to the service, so it no longer needs UAC.
+Add a SYSTEM-level **`FeeSyncer.Updater` Windows service** that checks, downloads and verifies new FeeSyncer versions unattended, **stages** them side by side (`versions\<ver>`, with a `current` junction that Servy points at), and **applies them with an immediate, drained, busy-gated restart of the services by default** (`ApplyMode=Immediate`); admins can instead choose apply-in-window or apply-at-next-restart (sections 3A, 3A.4a). The full installer is reserved for releases that change service registration. There is no UI and no logged-in user requirement. The Tray becomes a status display and a "check/update now" remote control that talks to the service, so it no longer needs UAC.
 
 Because installers are unsigned and the manifest (`latest.json`) is unsigned, **the unattended path must not ship until the manifest is signed** with a pinned-key signature (ECDSA P-256). Today an attacker who could write to the S3 bucket or the GitHub release could get arbitrary code run as the logged-in admin, but only after a UAC prompt showing "Unknown publisher". A silent SYSTEM updater removes that human speed bump, so integrity must move into the protocol.
 
@@ -129,6 +129,25 @@ If a staged update has been pending longer than `Updater:MaxPendingDays` (defaul
 2. drain: `servy-cli stop` / `sc stop` (service drains in-flight work on stop; prerequisite P3);
 3. apply swap, start Sms then Agent, health check.
 The Updater drives the restart (`servy-cli` or `sc`, through one service-control abstraction in `Shared` with a Servy and an `sc.exe` implementation). A service that drains and exits non-zero (Servy restarts it) is only a fallback for a stuck service or a down Updater.
+
+### 3A.4a Apply mode setting: immediate restart after staging
+`Updater:ApplyMode` (admin policy, `updatersettings.json` or HKLM policy key; also settable per site by the installer parameter `/APPLYMODE=`):
+
+| Mode | Behaviour | Default |
+|---|---|---|
+| `AtRestart` | Stage only; swap at the next natural restart; forced controlled restart in the window after `MaxPendingDays` (3A.4). | |
+| `InWindow` | Stage, then restart in the next maintenance window (do not wait for `MaxPendingDays`). | |
+| `Immediate` | As soon as the update is staged and verified, run the controlled restart right away, outside the window. | **Yes (decided)** |
+
+`Immediate` is the **default** mode. Consequences: the maintenance window (`01:00-05:00`) and `MaxPendingDays` apply only to `InWindow`/`AtRestart`; the busy gate, drain, rollout percentage, health check and rollback are the safety net, so they are mandatory before `Immediate` can be enabled (Phases 2 and 5 before Phase 6). Admins who want updates only in a window or only at restarts set `ApplyMode` explicitly.
+
+`Immediate` rules:
+- Restarts the **FeeSyncer services only** (Sms then Agent, one `current` junction flip). It never reboots the machine (`/NORESTART` semantics are kept).
+- It still obeys the **busy gate and drain** (3A.4): if either service is busy it retries every 2 minutes (bounded by `Updater:ImmediateMaxWait`, default 30 minutes, with jitter) and then falls back to `AtRestart` behaviour for that release rather than interrupting work. `urgent` releases may extend the wait but never skip the gate.
+- Same health check and automatic junction-flip rollback (3A.5); a failed `Immediate` apply quarantines the version as usual.
+- The Tray "Update now" button is equivalent to a one-off `Immediate` for the staged version.
+- Rollout interplay: `Immediate` applies only after the machine's `rolloutPercent` bucket admits the version, so a staged rollout still limits how many sites restart at once.
+- Visible in `status.json` and the Event Log: "applying immediately (mode Immediate)".
 
 ### 3A.5 Health check and automatic rollback (junction flip)
 After every apply, whether natural or forced, for 5 minutes (configurable): services that were running are RUNNING with a stable PID and no unplanned restarts, report the target version on their status pipe, and show a recent heartbeat.
@@ -426,6 +445,7 @@ Existing installs (pre-layout) must be moved to the versioned layout once by the
 | Window / forced restart | `01:00-05:00` local; forced controlled restart if staged for more than 7 days; `urgent` may apply in-window immediately. |
 | Channels | `stable` + `beta`, plus `rolloutPercent`. |
 | Busy rules | Fee-processor deploys, payment completion and in-flight SMS batches block an update; services must drain on stop. |
+| Apply mode | `ApplyMode` setting added: **`Immediate` (default)**, `InWindow`, `AtRestart` (restarts services right after staging, still behind busy gate and drain; 3A.4a). |
 | Telemetry | None for now (local logs, `status.json`, Event Log only). |
 | Rollback | Keep N-1 version directory until the next version is healthy; junction flip. |
 | Manifest | Single `latest.json` with a new `updater` section. |
