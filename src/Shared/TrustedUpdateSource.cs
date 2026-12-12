@@ -4,10 +4,14 @@ internal static class TrustedUpdateSource
 {
     private const string GitHubReleasePath = "/masgeek/sms-notification-service/releases/download/";
 
-    public static bool IsTrustedInstaller(Uri uri, string version)
+    public static bool IsTrustedInstaller(Uri uri, string version) => IsTrusted(uri, version, ".exe");
+
+    public static bool IsTrustedPayload(Uri uri, string version) => IsTrusted(uri, version, ".zip");
+
+    private static bool IsTrusted(Uri uri, string version, string extension)
     {
         if (uri.Scheme != Uri.UriSchemeHttps ||
-            !uri.AbsolutePath.EndsWith(".exe", StringComparison.OrdinalIgnoreCase))
+            !uri.AbsolutePath.EndsWith(extension, StringComparison.OrdinalIgnoreCase))
         {
             return false;
         }
