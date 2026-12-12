@@ -36,7 +36,10 @@ $pubFile = Join-Path $dev 'dev-key.pub.b64'
 $baseUrl = "http://127.0.0.1:$Port"
 
 function New-PayloadDir([string]$version, [string]$target) {
-    foreach ($name in 'service', 'agent', 'tray', 'console') {
+    # Same shape as one version folder of the installer: service files at the root, then Agent, Tray, Console.
+    New-Item -ItemType Directory -Force $target | Out-Null
+    Set-Content -Path (Join-Path $target 'version.txt') -Value $version -NoNewline
+    foreach ($name in 'Agent', 'Tray', 'Console') {
         $dir = Join-Path $target $name
         New-Item -ItemType Directory -Force $dir | Out-Null
         Set-Content -Path (Join-Path $dir 'version.txt') -Value $version -NoNewline

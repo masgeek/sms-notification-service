@@ -19,7 +19,7 @@ Design and rationale: [silent-auto-updater-plan.md](silent-auto-updater-plan.md)
 ## What is NOT done yet (the Updater stays inert until these are)
 
 1. **Signing key.** No key exists. Until a public key is pinned in `UpdateSigningKeys.PinnedPublicKeys`, the Updater refuses to stage anything ("silent updates are disabled"). `UpdateChecker` (the Tray flow) keeps accepting unsigned manifests until then.
-2. **Versioned layout in the FeeSyncer installer.** The installers still install flat into `{app}`. They write `InstallPath`, `InstalledVersion` and `Flavor` under `HKLM\SOFTWARE\Munywele\FeeSyncer` but not `LayoutVersion`, so the Updater reports "disabled until the FeeSyncer installer migrates it". The migration (install into `versions\<ver>\`, create the `current` junction, register Servy against `current\...`, move config) needs a Windows VM to develop and test safely.
+2. **Versioned layout in the FeeSyncer installer (implemented, verified only in CI).** Both installers now put each release in `{app}\versions\<ver>` (service files at the root, then `Agent`, `Tray`, `Console`: the same shape as the old flat install, so the Tray, Console and config path logic is unchanged), point the `{app}\current` junction at it, register the services against `current\...`, and write `LayoutVersion=1`. An upgrade from the flat layout installs the new files first, switches the junction and services, and only then deletes the old flat files, so a failed upgrade can still restore the old services. CI compiles both installers and the `smoke-installer-layout` job installs, reinstalls, migrates a simulated flat install and uninstalls on a Windows runner. It has not been run against a real school server or with Servy installed. Known limits: Add/Remove Programs keeps the version the installer wrote (an Updater swap does not change it), and old version folders are pruned by the Updater at the next apply, not by the installer.
 3. **Servy spikes S1-S11** from the plan (restart limits, heartbeat during drain, stop timeout, hooks, junction in `--path`). The code assumes `sc stop`/`start` through the SCM and a junction `current`; none of that has run against Servy.
 4. **Updater self-update.** The `updater` section is published in `latest.json` but nothing applies it; install a new Updater with its installer.
 5. **Windows service smoke test** of the Updater end to end on a VM.
@@ -27,6 +27,8 @@ Design and rationale: [silent-auto-updater-plan.md](silent-auto-updater-plan.md)
 ## Turning it on (once 1-3 are done)
 
 ### Generate and pin the signing key
+Full step-by-step guide (storage, backup, rotation, leak response): [update-signing-key.md](update-signing-key.md). Short version:
+
 ```powershell
 openssl ecparam -name prime256v1 -genkey -noout -out update-signing.pem
 openssl pkey -in update-signing.pem -pubout -outform DER -out update-signing.pub.der

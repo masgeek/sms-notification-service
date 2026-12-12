@@ -185,10 +185,12 @@ jobs:
           make_payload() {
             # $1 = build directory suffix ("" or "-framework"), $2 = output zip
             rm -rf payload && mkdir payload
-            cp -r "build/service$1" payload/service
-            cp -r "build/agent$1" payload/agent
-            cp -r "build/tray$1" payload/tray
-            cp -r "build/console$1" payload/console
+            # Mirrors one version folder of the installer: service files at the root, then Agent, Tray and Console.
+            cp -r "build/service$1/." payload/
+            cp -r "build/agent$1" payload/Agent
+            cp -r "build/tray$1" payload/Tray
+            cp -r "build/console$1" payload/Console
+            find payload -name appsettings.Development.json -delete
             (cd payload && 7z a -tzip "../$2" "./*")
             rm -rf payload
           }
@@ -256,6 +258,11 @@ jobs:
     needs: [tag, build]
     runs-on: ubuntu-latest
     timeout-minutes: 15
+    # Holds UPDATE_SIGNING_KEY; configure required reviewers on this environment (docs/update-signing-key.md).
+    environment: release-signing
+    env:
+      # Signing is mandatory. Set the repository variable UPDATE_SIGNING_REQUIRED=false only to bootstrap the first release.
+      REQUIRE_SIGNATURE: ${{ vars.UPDATE_SIGNING_REQUIRED == 'false' && '0' || '1' }}
     steps:
       - name: Download build artifacts
         uses: actions/download-artifact@v8

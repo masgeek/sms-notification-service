@@ -71,7 +71,7 @@ ArchitecturesAllowed=x64os
 PrivilegesRequired=admin
 PrivilegesRequiredOverridesAllowed=dialog
 SetupIconFile=..\src\Tray\favicon.ico
-UninstallDisplayIcon={app}\FeeSyncer.Sms.exe
+UninstallDisplayIcon={app}\current\FeeSyncer.Sms.exe
 UninstallDisplayName={#MyAppName} {#MyAppVersion} (Framework)
 WizardStyle=modern
 WizardSizePercent=110
@@ -98,21 +98,21 @@ Name: "{commonappdata}\{#ConfigDir}\logs"; Permissions: admins-full system-full 
 ; [Files] - Framework-dependent binaries
 ; ============================================================================
 [Files]
-Source: "..\build\service-framework\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs; Excludes: "appsettings.Development.json"
-Source: "..\build\agent-framework\*"; DestDir: "{app}\{#AgentDir}"; Flags: ignoreversion recursesubdirs createallsubdirs; Excludes: "appsettings.Development.json"
-Source: "..\build\tray-framework\*"; DestDir: "{app}\{#TrayDir}"; Flags: ignoreversion recursesubdirs createallsubdirs; Excludes: "appsettings.Development.json"
-Source: "..\build\console-framework\*"; DestDir: "{app}\{#ConsoleDir}"; Flags: ignoreversion recursesubdirs createallsubdirs; Excludes: "appsettings.Development.json"
+Source: "..\build\service-framework\*"; DestDir: "{app}\versions\{#MyAppVersion}"; Flags: ignoreversion recursesubdirs createallsubdirs; Excludes: "appsettings.Development.json"
+Source: "..\build\agent-framework\*"; DestDir: "{app}\versions\{#MyAppVersion}\{#AgentDir}"; Flags: ignoreversion recursesubdirs createallsubdirs; Excludes: "appsettings.Development.json"
+Source: "..\build\tray-framework\*"; DestDir: "{app}\versions\{#MyAppVersion}\{#TrayDir}"; Flags: ignoreversion recursesubdirs createallsubdirs; Excludes: "appsettings.Development.json"
+Source: "..\build\console-framework\*"; DestDir: "{app}\versions\{#MyAppVersion}\{#ConsoleDir}"; Flags: ignoreversion recursesubdirs createallsubdirs; Excludes: "appsettings.Development.json"
 
 ; ============================================================================
 ; [Icons] - Start Menu shortcut
 ; ============================================================================
 [Icons]
-Name: "{group}\{#MyAppName}"; Filename: "{app}\{#TrayDir}\{#TrayAppName}.exe"; Comment: "Open SMS Notification Service tray app"; Check: ShouldInstallTrayApp
+Name: "{group}\{#MyAppName}"; Filename: "{app}\current\{#TrayDir}\{#TrayAppName}.exe"; Comment: "Open SMS Notification Service tray app"; Check: ShouldInstallTrayApp
 
 ; Startup folder (all-users — matches admin install mode)
 Name: "{commonstartup}\{#TrayAppDisplay}"; \
-    Filename: "{app}\{#TrayDir}\{#TrayAppName}.exe"; \
-    WorkingDir: "{app}\{#TrayDir}"; \
+    Filename: "{app}\current\{#TrayDir}\{#TrayAppName}.exe"; \
+    WorkingDir: "{app}\current\{#TrayDir}"; \
     Comment: "Start SMS Notification Service Tray"; \
     Check: ShouldInstallTrayApp
 
@@ -120,10 +120,15 @@ Name: "{group}\Uninstall {#MyAppName}"; Filename: "{uninstallexe}"
 
 [Registry]
 ; Contract with the separately installed FeeSyncer Updater (docs/silent-auto-updater-plan.md, 3B).
-; LayoutVersion is written only by installers that use the versioned layout; until then the Updater stays disabled.
+; LayoutVersion 1 = versioned layout ({app}\versions\<ver> + {app}\current junction); the Updater only acts on it.
 Root: HKLM; Subkey: "SOFTWARE\Munywele\FeeSyncer"; ValueType: string; ValueName: "InstallPath"; ValueData: "{app}"; Flags: uninsdeletevalue
 Root: HKLM; Subkey: "SOFTWARE\Munywele\FeeSyncer"; ValueType: string; ValueName: "InstalledVersion"; ValueData: "{#MyAppVersion}"; Flags: uninsdeletevalue
 Root: HKLM; Subkey: "SOFTWARE\Munywele\FeeSyncer"; ValueType: string; ValueName: "Flavor"; ValueData: "Framework"; Flags: uninsdeletevalue
+Root: HKLM; Subkey: "SOFTWARE\Munywele\FeeSyncer"; ValueType: dword; ValueName: "LayoutVersion"; ValueData: 1; Flags: uninsdeletevalue
+
+[UninstallDelete]
+; Versions staged later by the Updater are not in the uninstall log.
+Type: filesandordirs; Name: "{app}\versions"
 
 ; ============================================================================
 ; [Code] - Pascal Script (modular includes)

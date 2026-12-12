@@ -206,10 +206,40 @@ jobs:
         with:
           path: installer/updater.iss
 
+  smoke-installer-layout:
+    name: Installer Layout Smoke Test
+    runs-on: windows-latest
+    timeout-minutes: 15
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v7
+
+      - name: Create dummy publish folders
+        run: |
+          mkdir build\service
+           echo placeholder > build\service\FeeSyncer.Sms.exe
+          mkdir build\agent
+           echo placeholder > build\agent\FeeSyncer.Agent.exe
+          mkdir build\tray
+           echo placeholder > build\tray\FeeSyncer.Tray.exe
+          mkdir build\console
+           echo placeholder > build\console\FeeSyncer.Console.exe
+
+      - name: Compile installer
+        uses: Minionguyjpro/Inno-Setup-Action@v1.3.0
+        with:
+          path: installer/installer.iss
+          options: /DMyAppVersion=9.9.9
+
+      - name: Install, migrate from the flat layout and uninstall
+        shell: pwsh
+        run: ./scripts/ci-installer-smoke.ps1 -Installer "${{ github.workspace }}\installer\output\FeeSyncer-Setup-9.9.9.exe" -Version 9.9.9
+
   summary:
     name: All Checks Passed
     runs-on: ubuntu-latest
-    needs: [test, build-tray, build-console, validate-installer, validate-installer-framework, validate-updater-installer]
+    needs: [test, build-tray, build-console, validate-installer, validate-installer-framework, validate-updater-installer, smoke-installer-layout]
     if: always()
     steps:
       - name: Evaluate job results
@@ -236,6 +266,10 @@ jobs:
           fi
           if [ "${{ needs.validate-updater-installer.result }}" != "success" ]; then
             echo "::error::Updater installer validation failed"
+            exit 1
+          fi
+          if [ "${{ needs.smoke-installer-layout.result }}" != "success" ]; then
+            echo "::error::Installer layout smoke test failed"
             exit 1
           fi
           echo "All checks passed"
