@@ -60,5 +60,7 @@ public sealed class ManifestSignatureVerifier
 /// </summary>
 public static class UpdateSigningKeys
 {
-    public static IReadOnlyList<string> PinnedPublicKeys { get; } = [];
+    public static IReadOnlyList<string> PinnedPublicKeys { get; } = [
+        "MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAE5MxjwhwXhJDTuBzxIq36BLQG3EO69wSK0DYBPcAoOCqZTM2sJbILSDEfqknKxWeeQFMSNn4tZpsz98R4BRDhRw=="
+        ];
 }
