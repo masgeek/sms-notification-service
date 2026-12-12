@@ -123,3 +123,35 @@ public sealed class UpdaterControlTests
         (await Task.WhenAny(waiting, Task.Delay(TimeSpan.FromSeconds(5)))).Should().Be(waiting);
     }
 }
+
+public sealed class UpdaterStatusTextTests
+{
+    private static readonly DateTimeOffset Now = new(2026, 6, 10, 12, 0, 0, TimeSpan.Zero);
+
+    [Fact]
+    public void NoStatus_MeansTheServiceIsNotRunning() =>
+        UpdaterStatusText.State(null).Should().Contain("not running");
+
+    [Theory]
+    [InlineData("idle", "Up to date")]
+    [InlineData("waiting", "safe moment")]
+    [InlineData("applying", "Applying")]
+    [InlineData("disabled", "off")]
+    public void KnownStates_AreWorded(string state, string expected) =>
+        UpdaterStatusText.State(new UpdaterStatus(state, "1.0.0", null, null, Now)).Should().Contain(expected);
+
+    [Fact]
+    public void Pending_ShowsNoneOrTheVersion()
+    {
+        UpdaterStatusText.Pending(new UpdaterStatus("idle", "1.0.0", null, null, Now)).Should().Be("None");
+        UpdaterStatusText.Pending(new UpdaterStatus("waiting", "1.0.0", "2.0.0", null, Now)).Should().Be("2.0.0");
+    }
+
+    [Fact]
+    public void Snooze_OnlyShowsWhileInTheFuture()
+    {
+        UpdaterStatusText.Snooze(new UpdaterStatus("idle", "1.0.0", null, null, Now, Now.AddHours(1)), Now).Should().StartWith("Paused until");
+        UpdaterStatusText.Snooze(new UpdaterStatus("idle", "1.0.0", null, null, Now, Now.AddHours(-1)), Now).Should().Be("Not paused");
+        UpdaterStatusText.Snooze(null, Now).Should().Be("Not paused");
+    }
+}

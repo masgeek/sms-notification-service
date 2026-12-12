@@ -101,6 +101,12 @@ internal sealed class TrayIcon : IDisposable
         dialog.ShowDialog();
     }
 
+    private static void ShowUpdaterWindow()
+    {
+        var window = new UpdaterWindow();
+        window.ShowDialog();
+    }
+
     private void ShowControlPanel()
     {
         _controlPanel ??= new ControlPanel(_monitor, _updater);
@@ -210,6 +216,7 @@ internal sealed class TrayIcon : IDisposable
         menu.Items.Add(new MenuItem { Header = "Restart Service", Command = new DelegateCommand(_ => _monitor.RestartService()) });
         menu.Items.Add(new Separator());
         menu.Items.Add(new MenuItem { Header = "Check for Updates", Command = new DelegateCommand(_ => CheckForUpdates()) });
+        menu.Items.Add(new MenuItem { Header = "Automatic Updates", Command = new DelegateCommand(_ => ShowUpdaterWindow()) });
         menu.Items.Add(new MenuItem { Header = "About FeeSyncer", Command = new DelegateCommand(_ => ShowAbout()) });
         menu.Items.Add(new Separator());
         menu.Items.Add(new MenuItem { Header = "Exit", Command = new DelegateCommand(_ => Exit()) });
