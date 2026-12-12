@@ -113,6 +113,43 @@ public sealed class UpdaterEngineTests : IDisposable
     }
 
     [Fact]
+    public async Task Picks_The_Payload_That_Matches_The_Installed_Flavor()
+    {
+        Publish();
+        var frameworkUrl = "https://s3.munywele.co.ke/fee-syncer/2.0.0/FeeSyncer-Framework-Payload-2.0.0.zip";
+        var frameworkZip = MakeZip();
+        _files[frameworkUrl] = frameworkZip;
+        var manifest = JsonSerializer.Serialize(new
+        {
+            schema = 2,
+            sequence = 100,
+            issuedAt = Now.AddMinutes(-5),
+            expiresAt = Now.AddDays(30),
+            channels = new
+            {
+                stable = new
+                {
+                    version = "2.0.0",
+                    publishedAt = Now.AddMinutes(-5),
+                    payloads = new
+                    {
+                        selfContained = new { url = "https://s3.munywele.co.ke/fee-syncer/2.0.0/missing.zip", sha256 = new string('A', 64), size = 1 },
+                        framework = new { url = frameworkUrl, sha256 = Convert.ToHexString(SHA256.HashData(frameworkZip)), size = frameworkZip.Length },
+                    },
+                },
+            },
+        });
+        var bytes = Encoding.UTF8.GetBytes(manifest);
+        _files[ManifestUrl] = bytes;
+        _files[ManifestUrl + ".sig"] = _key.SignData(bytes, HashAlgorithmName.SHA256, DSASignatureFormat.Rfc3279DerSequence);
+
+        var result = await Create().CheckAndStageAsync(
+            new UpdaterSettings(), _identity with { Flavor = UpdateInstallerFlavor.Framework }, CancellationToken.None);
+
+        result.Outcome.Should().Be(StageOutcome.Staged);
+    }
+
+    [Fact]
     public async Task Refuses_To_Run_Without_A_Pinned_Key()
     {
         Publish();

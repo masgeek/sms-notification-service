@@ -19,7 +19,7 @@ jq --argjson sequence "$NOW" --arg issuedAt "$ISSUED" --arg expiresAt "$EXPIRES"
     sequence: $sequence,
     issuedAt: $issuedAt,
     expiresAt: $expiresAt,
-    channels: { stable: { version: .version, publishedAt: .publishedAt, installers: .installers } }
+    channels: { stable: ({ version: .version, publishedAt: .publishedAt, installers: .installers } + (if .payloads then { payloads: .payloads } else {} end)) }
   }' "$FILE" > "$TMP"
 mv "$TMP" "$FILE"
 

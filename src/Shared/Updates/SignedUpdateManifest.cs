@@ -68,8 +68,11 @@ public sealed class ChannelRelease
     public DateTimeOffset? PublishedAt { get; set; }
     public ManifestInstallers? Installers { get; set; }
 
-    /// <summary>Optional signed payload zip for side-by-side staging.</summary>
+    /// <summary>Optional signed payload zip for side-by-side staging (one flavor-neutral payload).</summary>
     public ManifestArtifact? Payload { get; set; }
+
+    /// <summary>Optional per-flavor payload zips; preferred over <see cref="Payload"/> when present.</summary>
+    public ManifestInstallers? Payloads { get; set; }
 
     /// <summary>Remote kill switch: no new installs while true.</summary>
     public bool Paused { get; set; }

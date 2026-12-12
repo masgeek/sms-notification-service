@@ -121,7 +121,10 @@ public sealed class UpdaterEngine
         if (pending?.Version == version)
             return new StageResult(StageOutcome.AlreadyPending, $"{version} is already staged.", pending);
 
-        if (release.Payload is not { } payload)
+        var flavorPayload = identity.Flavor == UpdateInstallerFlavor.Framework
+            ? release.Payloads?.Framework
+            : release.Payloads?.SelfContained;
+        if ((flavorPayload ?? release.Payload) is not { } payload)
             return new StageResult(StageOutcome.Skipped, $"{version} has no payload; only the installer is published.");
 
         try

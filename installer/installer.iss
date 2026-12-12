@@ -125,6 +125,13 @@ Name: "{group}\Uninstall {#MyAppName}"; Filename: "{uninstallexe}"
 ;[Registry]
 ;Root: HKCU; Subkey: "Software\Microsoft\Windows\CurrentVersion\Run"; ValueType: string; ValueName: "{#TrayAppName}"; ValueData: """{app}\{#TrayDir}\{#TrayAppName}.exe"""; Flags: uninsdeletevalue; Check: ShouldInstallTrayApp
 
+[Registry]
+; Contract with the separately installed FeeSyncer Updater (docs/silent-auto-updater-plan.md, 3B).
+; LayoutVersion is written only by installers that use the versioned layout; until then the Updater stays disabled.
+Root: HKLM; Subkey: "SOFTWARE\Munywele\FeeSyncer"; ValueType: string; ValueName: "InstallPath"; ValueData: "{app}"; Flags: uninsdeletevalue
+Root: HKLM; Subkey: "SOFTWARE\Munywele\FeeSyncer"; ValueType: string; ValueName: "InstalledVersion"; ValueData: "{#MyAppVersion}"; Flags: uninsdeletevalue
+Root: HKLM; Subkey: "SOFTWARE\Munywele\FeeSyncer"; ValueType: string; ValueName: "Flavor"; ValueData: "SelfContained"; Flags: uninsdeletevalue
+
 ; ============================================================================
 ; [Code] - Pascal Script (modular includes)
 ; ============================================================================
