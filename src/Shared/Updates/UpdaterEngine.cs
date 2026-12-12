@@ -168,7 +168,20 @@ public sealed class UpdaterEngine
         if (response.Content.Headers.ContentLength > maxBytes)
             throw new InvalidDataException($"{url} is larger than {maxBytes} bytes.");
 
-        return await response.Content.ReadAsByteArrayAsync(ct).ConfigureAwait(false);
+        // Chunked responses have no Content-Length, so the limit is enforced while reading too.
+        await using var stream = await response.Content.ReadAsStreamAsync(ct).ConfigureAwait(false);
+        using var buffer = new MemoryStream();
+        var chunk = new byte[8192];
+        int read;
+        while ((read = await stream.ReadAsync(chunk, ct).ConfigureAwait(false)) > 0)
+        {
+            if (buffer.Length + read > maxBytes)
+                throw new InvalidDataException($"{url} is larger than {maxBytes} bytes.");
+
+            buffer.Write(chunk, 0, read);
+        }
+
+        return buffer.ToArray();
     }
 
     private async Task<string> DownloadPayloadAsync(ManifestArtifact payload, string version, CancellationToken ct)

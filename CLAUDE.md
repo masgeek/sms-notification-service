@@ -10,6 +10,7 @@ FeeSyncer (repo `sms-notification-service`) is a .NET 10, Windows-only suite (`F
 |---|---|
 | `src/Sms` | Worker service `FeeSyncer.Sms`: SQL Server `dbo.sms_notifications` -> HTTP POST to central API |
 | `src/Agent` | Worker service `FeeSyncer.Agent`: school integration (student/fee sync, payments) via central gateway + local school API |
+| `src/Updater` | Worker service `FeeSyncer.Updater` (separate installer): signed-manifest check, staging, drained restart, health check, rollback; see `docs/silent-auto-updater.md` |
 | `src/Shared` | Config path resolution, Serilog setup, service control/monitoring, update checking/download, fee-processor deploy helpers |
 | `src/Tray` | WPF (`net10.0-windows`) tray app that manages both services, config, enrollment, logs, self-update |
 | `src/Console` | Console service monitor |

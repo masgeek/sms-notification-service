@@ -125,10 +125,9 @@ public sealed class UpdaterControlServer : IAsyncDisposable
 
                 using var timeout = CancellationTokenSource.CreateLinkedTokenSource(ct);
                 timeout.CancelAfter(TimeSpan.FromSeconds(5));
-                using var reader = new StreamReader(server, leaveOpen: true);
-                var line = await reader.ReadLineAsync(timeout.Token).ConfigureAwait(false);
+                var line = await ReadCommandAsync(server, timeout.Token).ConfigureAwait(false);
 
-                var reply = Handle(line, server);
+                var reply = line is null ? new ControlReply(false, "Command too long.") : Handle(line, server);
                 await using var writer = new StreamWriter(server, leaveOpen: true) { AutoFlush = true };
                 await writer.WriteLineAsync(JsonSerializer.Serialize(reply)).ConfigureAwait(false);
                 server.WaitForPipeDrain();
@@ -143,6 +142,26 @@ public sealed class UpdaterControlServer : IAsyncDisposable
                 AppLogger.Warn("Updater", $"Control pipe error: {ex.Message}");
             }
         }
+    }
+
+    /// <summary>Reads one line of at most 256 characters; null when the client sends more without ending the line.</summary>
+    private static async Task<string?> ReadCommandAsync(Stream stream, CancellationToken ct)
+    {
+        const int maxChars = 256;
+        var bytes = new List<byte>();
+        var one = new byte[1];
+        while (bytes.Count <= maxChars)
+        {
+            if (await stream.ReadAsync(one, ct).ConfigureAwait(false) == 0)
+                return System.Text.Encoding.UTF8.GetString([.. bytes]);
+
+            if (one[0] == (byte)'\n')
+                return System.Text.Encoding.UTF8.GetString([.. bytes]);
+
+            bytes.Add(one[0]);
+        }
+
+        return null;
     }
 
     private ControlReply Handle(string? line, NamedPipeServerStream server)

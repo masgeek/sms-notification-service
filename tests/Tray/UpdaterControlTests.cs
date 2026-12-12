@@ -105,6 +105,20 @@ public sealed class UpdaterControlTests
     }
 
     [Fact]
+    public async Task OversizedCommands_AreRejected()
+    {
+        var (server, state, pipe) = await StartAsync(admin: true);
+        await using var _ = server;
+
+        var reply = await UpdaterControlClient.SendAsync("SNOOZE " + new string('1', 5000), TimeSpan.FromSeconds(5), pipe);
+
+        // The server may drop the connection before the client finishes writing, so no reply is also a rejection.
+        (reply?.Ok ?? false).Should().BeFalse();
+        state.SnoozedUntil.Should().BeNull();
+        (await UpdaterControlClient.SendAsync("STATUS", TimeSpan.FromSeconds(5), pipe))!.Ok.Should().BeTrue("the server keeps serving");
+    }
+
+    [Fact]
     public async Task Client_ReturnsNullWhenTheUpdaterIsNotRunning()
     {
         var reply = await UpdaterControlClient.SendAsync("STATUS", TimeSpan.FromMilliseconds(300), UniquePipe());
