@@ -118,3 +118,5 @@ $unins = Get-ChildItem $AppDir -Filter 'unins*.exe' | Select-Object -First 1
 if ($unins) { $c = Start-Process $unins.FullName -ArgumentList '/VERYSILENT /SUPPRESSMSGBOXES /NORESTART' -PassThru; [void]$c.WaitForExit(120000) }
 Remove-Leftovers
 Write-Host 'Installer layout smoke test passed.'
+# Every assertion above throws on failure; clear a stale native exit code (cleanup rmdir/sc.exe) so CI sees success.
+exit 0
