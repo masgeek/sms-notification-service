@@ -307,7 +307,8 @@ jobs:
           tag: ${{ needs.tag.outputs.new_tag }}
           name: Version ${{ needs.tag.outputs.new_tag }}
           body: ${{ needs.tag.outputs.changelog }}
-          makeLatest: true
+          # Immutable releases reject new assets once published: attach everything to a draft, publish last.
+          draft: true
           allowUpdates: true
           generateReleaseNotes: true
           skipIfReleaseExists: false
@@ -347,6 +348,38 @@ jobs:
 
           bash .github/scripts/publish-s3.sh "$VERSION" artifacts
 
+      # Never publish a release with missing or truncated files: compare the draft's assets with what was built.
+      - name: Verify draft release assets
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          RELEASE_TAG: ${{ needs.tag.outputs.new_tag }}
+        run: |
+          set -euo pipefail
+          gh release view "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" --json assets \
+            --jq '.assets[] | "\(.name) \(.size)"' | sort > remote.txt
+
+          missing=0
+          for f in artifacts/FeeSyncer-*-win-x64.zip artifacts/FeeSyncer-*Setup-*.exe \
+                   artifacts/FeeSyncer-*Payload-*.zip artifacts/latest.json artifacts/latest.json.sig; do
+            [ -f "$f" ] || continue
+            line="$(basename "$f") $(wc -c < "$f" | tr -d ' ')"
+            if ! grep -qxF "$line" remote.txt; then
+              echo "::error::Draft release is missing or has a different size for: $line"
+              missing=1
+            fi
+          done
+          [ "$(grep -c . remote.txt)" -ge 10 ] || { echo "::error::Draft release has fewer than 10 assets"; missing=1; }
+          [ "$missing" = 0 ] || exit 1
+          echo "All $(grep -c . remote.txt) assets are on the draft release." | tee -a "$GITHUB_STEP_SUMMARY"
+
+      # Last step: the GitHub release becomes public (and immutable) only after S3 has the files.
+      # If an earlier step fails the release stays a draft; fix and run "Publish S3" to finish it.
+      - name: Publish GitHub release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          RELEASE_TAG: ${{ needs.tag.outputs.new_tag }}
+        run: gh release edit "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" --draft=false --latest
+
   # Removes the tag this run created when the build or publish failed, so a retry does not hit
   # "tag already exists" and no orphan tag is left behind. Runs as the GitHub App (munywele-bot)
   # because the tag ruleset blocks deletion by GITHUB_TOKEN; the app must have contents: write
@@ -371,7 +404,7 @@ jobs:
           private-key: ${{ secrets.APP_PRIVATE_KEY }}
           permission-contents: write
 
-      - name: Delete the tag unless a release already uses it
+      - name: Delete the draft release and tag unless the release is published
         env:
           GH_TOKEN: ${{ steps.app-token.outputs.token }}
           TAG: ${{ needs.tag.outputs.new_tag }}
@@ -379,12 +412,18 @@ jobs:
         run: |
           set -euo pipefail
 
-          # A published release means the run got past publishing; deleting its tag would orphan it.
-          # Leave that case for a person to decide.
-          if gh api "repos/$REPO/releases/tags/$TAG" >/dev/null 2>&1; then
-            echo "::warning::Release $TAG exists, so the tag was kept. Delete the release and tag by hand if it is bad."
-            echo "Kept tag $TAG: a release already exists." >> "$GITHUB_STEP_SUMMARY"
-            exit 0
+          # A published release is immutable (its tag cannot be reused), so leave it for a person.
+          # A draft release can still be removed together with its tag.
+          RELEASE=$(gh api "repos/$REPO/releases?per_page=100" --jq '[.[]|select(.tag_name==$ENV.TAG)][0]|if .==null then "" else "\(.id) \(.draft)" end')
+          if [ -n "$RELEASE" ]; then
+            ID="${RELEASE% *}"; DRAFT="${RELEASE#* }"
+            if [ "$DRAFT" != "true" ]; then
+              echo "::warning::Release $TAG is published, so it and its tag were kept."
+              echo "Kept tag $TAG: the release is already published." >> "$GITHUB_STEP_SUMMARY"
+              exit 0
+            fi
+            gh api -X DELETE "repos/$REPO/releases/$ID"
+            echo "Deleted draft release $TAG." | tee -a "$GITHUB_STEP_SUMMARY"
           fi
 
           if gh api "repos/$REPO/git/ref/tags/$TAG" >/dev/null 2>&1; then
