@@ -62,12 +62,9 @@ jobs:
             NEEDED=true
             REASON="no previous tag"
           else
-            PATTERN='^(src/|installer/|publish\.ps1$|publish-framework\.ps1$|FeeSyncer\.slnx$|Directory\.Build\.targets$|Directory\.Packages\.props$|global\.json$|nuget\.config$)'
-            MATCHED=$(git diff --name-only "$PREV" HEAD | grep -E "$PATTERN" || true)
-            if [ -n "$MATCHED" ]; then
+            if bash .github/scripts/code-changed.sh "$PREV"; then
               NEEDED=true
               REASON="release-relevant files changed since $PREV"
-              echo "$MATCHED" | head -50
             else
               REASON="only non-release files changed since $PREV"
             fi
@@ -378,4 +375,51 @@ jobs:
               --endpoint-url "$S3_ENDPOINT" \
               --content-type "application/octet-stream" \
               --cache-control "no-cache, no-store, must-revalidate"
+          fi
+
+  # Removes the tag this run created when the build or publish failed, so a retry does not hit
+  # "tag already exists" and no orphan tag is left behind. Runs as the GitHub App (munywele-bot)
+  # because the tag ruleset blocks deletion by GITHUB_TOKEN; the app must have contents: write
+  # and bypass on that ruleset.
+  cleanup-tag:
+    name: Remove Tag After Failed Release
+    needs: [tag, build, release]
+    if: >
+      always() &&
+      needs.tag.outputs.release_needed == 'true' &&
+      needs.tag.outputs.new_tag != '' &&
+      (needs.build.result == 'failure' || needs.build.result == 'cancelled' ||
+       needs.release.result == 'failure' || needs.release.result == 'cancelled')
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Generate token
+        id: app-token
+        uses: actions/create-github-app-token@v3
+        with:
+          client-id: ${{ vars.APP_CLIENT_ID }}
+          private-key: ${{ secrets.APP_PRIVATE_KEY }}
+          permission-contents: write
+
+      - name: Delete the tag unless a release already uses it
+        env:
+          GH_TOKEN: ${{ steps.app-token.outputs.token }}
+          TAG: ${{ needs.tag.outputs.new_tag }}
+          REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+
+          # A published release means the run got past publishing; deleting its tag would orphan it.
+          # Leave that case for a person to decide.
+          if gh api "repos/$REPO/releases/tags/$TAG" >/dev/null 2>&1; then
+            echo "::warning::Release $TAG exists, so the tag was kept. Delete the release and tag by hand if it is bad."
+            echo "Kept tag $TAG: a release already exists." >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+
+          if gh api "repos/$REPO/git/ref/tags/$TAG" >/dev/null 2>&1; then
+            gh api -X DELETE "repos/$REPO/git/refs/tags/$TAG"
+            echo "Deleted tag $TAG after a failed release." | tee -a "$GITHUB_STEP_SUMMARY"
+          else
+            echo "Tag $TAG does not exist; nothing to delete." | tee -a "$GITHUB_STEP_SUMMARY"
           fi
