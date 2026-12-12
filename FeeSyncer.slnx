@@ -7,6 +7,7 @@
   <Folder Name="/src/">
     <Project Path="src/Sms/FeeSyncer.Sms.csproj" />
     <Project Path="src/Agent/FeeSyncer.Agent.csproj" />
+    <Project Path="src/Updater/FeeSyncer.Updater.csproj" />
     <Project Path="src/Shared/FeeSyncer.Shared.csproj" />
     <Project Path="src/Tray/FeeSyncer.Tray.csproj" />
     <Project Path="src/Console/FeeSyncer.Console.csproj" />

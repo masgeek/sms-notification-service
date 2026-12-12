@@ -1,0 +1,77 @@
+using FeeSyncer.Shared;
+using FeeSyncer.Shared.Logging;
+using FeeSyncer.Updater;
+
+if (args.Contains("--version") || args.Contains("-v"))
+{
+    Console.WriteLine(VersionHelper.GetCurrentVersion());
+    return;
+}
+
+if (!OperatingSystem.IsWindows())
+{
+    Console.Error.WriteLine("[Updater] FeeSyncer.Updater runs on Windows only.");
+    return;
+}
+
+var appRootArg = args.SkipWhile(a => a != "--app-root").Skip(1).FirstOrDefault();
+
+var builder = Host.CreateApplicationBuilder(args);
+SerilogLogging.Configure(
+    builder.Logging,
+    "Updater",
+    builder.Environment.EnvironmentName,
+    ConfigPathResolver.GetLogDir(),
+    retentionDays: 14,
+    maxFileSizeMb: 10,
+    SerilogLogging.GetMinimumLevel(builder.Configuration["Logging:LogLevel:Default"]));
+
+var install = InstallInfo.Read(appRootArg);
+if (install is null)
+{
+    Console.Error.WriteLine("[Updater] FeeSyncer is not installed (no install path in the registry and no --app-root given).");
+    return;
+}
+
+var stateDir = Path.Combine(ConfigPathResolver.GetProgramDataDir(), "Updates");
+var paths = new UpdaterPaths(install.AppRoot, stateDir);
+var services = new[] { Constants.ServiceName, Constants.AgentServiceName };
+
+builder.Services.AddSingleton(install);
+builder.Services.AddSingleton(paths);
+builder.Services.AddSingleton<UpdateStateStore>();
+builder.Services.AddSingleton<IJunction, WindowsJunction>();
+builder.Services.AddSingleton<VersionLayout>();
+builder.Services.AddSingleton<IServiceControl, ScmServiceControl>();
+builder.Services.AddSingleton<IStatusProbe, PipeStatusProbe>();
+builder.Services.AddSingleton<UpdaterControlState>();
+builder.Services.AddSingleton<UpdaterStatusHolder>();
+builder.Services.AddSingleton(sp => new ServiceRestarter(
+    sp.GetRequiredService<IServiceControl>(), TimeSpan.FromSeconds(90), TimeSpan.FromSeconds(60)));
+builder.Services.AddSingleton(sp => new ApplyOrchestrator(
+    sp.GetRequiredService<VersionLayout>(),
+    sp.GetRequiredService<UpdateStateStore>(),
+    sp.GetRequiredService<ServiceRestarter>(),
+    sp.GetRequiredService<IServiceControl>(),
+    sp.GetRequiredService<IStatusProbe>(),
+    services));
+builder.Services.AddSingleton(sp => new UpdaterEngine(
+    new HttpClient { Timeout = TimeSpan.FromMinutes(10) },
+    ManifestSignatureVerifier.Production,
+    sp.GetRequiredService<UpdateStateStore>(),
+    sp.GetRequiredService<VersionLayout>(),
+    sp.GetRequiredService<UpdaterPaths>()));
+builder.Services.AddHostedService<ControlPipeService>();
+builder.Services.AddHostedService(sp => new UpdaterWorker(
+    sp.GetRequiredService<UpdaterEngine>(),
+    sp.GetRequiredService<ApplyOrchestrator>(),
+    sp.GetRequiredService<UpdateStateStore>(),
+    sp.GetRequiredService<VersionLayout>(),
+    sp.GetRequiredService<UpdaterControlState>(),
+    sp.GetRequiredService<UpdaterStatusHolder>(),
+    install,
+    Path.Combine(ConfigPathResolver.GetProgramDataDir(), "updatersettings.json"),
+    sp.GetRequiredService<ILogger<UpdaterWorker>>()));
+
+using var host = builder.Build();
+await host.RunAsync();
