@@ -264,6 +264,15 @@ jobs:
       # Signing is mandatory. Set the repository variable UPDATE_SIGNING_REQUIRED=false only to bootstrap the first release.
       REQUIRE_SIGNATURE: ${{ vars.UPDATE_SIGNING_REQUIRED == 'false' && '0' || '1' }}
     steps:
+      # The manifest scripts (and the pinned public keys they verify against) live in the repository.
+      - name: Checkout scripts
+        uses: actions/checkout@v7
+        with:
+          sparse-checkout: |
+            .github/scripts
+            src/Shared/Updates/ManifestSignatureVerifier.cs
+          sparse-checkout-cone-mode: false
+
       - name: Download build artifacts
         uses: actions/download-artifact@v8
         with:
