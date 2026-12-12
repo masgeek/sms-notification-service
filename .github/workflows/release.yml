@@ -366,30 +366,6 @@ jobs:
             artifacts/FeeSyncer-Framework-Payload-*.zip
             artifacts/latest.json*
 
-      - name: Publish public S3 update channel
-        shell: bash
-        env:
-          AWS_ACCESS_KEY_ID: ${{ secrets.S3_ACCESS_KEY_ID }}
-          AWS_SECRET_ACCESS_KEY: ${{ secrets.S3_SECRET_ACCESS_KEY }}
-          AWS_DEFAULT_REGION: us-east-1
-          S3_ENDPOINT: https://s3.munywele.co.ke
-          S3_BUCKET: fee-syncer
-          S3_PUBLIC_BASE_URL: https://s3.munywele.co.ke/fee-syncer
-          RELEASE_VERSION: ${{ needs.tag.outputs.version }}
-          RELEASE_TAG: ${{ needs.tag.outputs.new_tag }}
-          UPDATE_SIGNING_KEY: ${{ secrets.UPDATE_SIGNING_KEY }}
-        run: |
-          set -euo pipefail
-
-          VERSION="${RELEASE_VERSION:-${RELEASE_TAG:-}}"
-          VERSION="${VERSION#v}"
-          if [ -z "$VERSION" ]; then
-            echo "Release version is empty"
-            exit 1
-          fi
-
-          bash .github/scripts/publish-s3.sh "$VERSION" artifacts
-
       # Never publish a release with missing or truncated files: compare the draft's assets with what was built.
       - name: Verify draft release assets
         env:
@@ -414,13 +390,38 @@ jobs:
           [ "$missing" = 0 ] || exit 1
           echo "All $(grep -c . remote.txt) assets are on the draft release." | tee -a "$GITHUB_STEP_SUMMARY"
 
-      # Last step: the GitHub release becomes public (and immutable) only after S3 has the files.
-      # If an earlier step fails the release stays a draft; fix and run "Publish S3" to finish it.
+      # The GitHub release is published once its draft is verified. If an earlier step fails it stays a draft
+      # (cleanup-tag removes it with its tag); fix and re-run.
       - name: Publish GitHub release
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           RELEASE_TAG: ${{ needs.tag.outputs.new_tag }}
         run: gh release edit "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" --draft=false --latest
+
+      # Last step: if S3 fails here the GitHub release is already public; run "Publish S3" with the tag to retry.
+      - name: Publish public S3 update channel
+        shell: bash
+        env:
+          AWS_ACCESS_KEY_ID: ${{ secrets.S3_ACCESS_KEY_ID }}
+          AWS_SECRET_ACCESS_KEY: ${{ secrets.S3_SECRET_ACCESS_KEY }}
+          AWS_DEFAULT_REGION: us-east-1
+          S3_ENDPOINT: https://s3.munywele.co.ke
+          S3_BUCKET: fee-syncer
+          S3_PUBLIC_BASE_URL: https://s3.munywele.co.ke/fee-syncer
+          RELEASE_VERSION: ${{ needs.tag.outputs.version }}
+          RELEASE_TAG: ${{ needs.tag.outputs.new_tag }}
+          UPDATE_SIGNING_KEY: ${{ secrets.UPDATE_SIGNING_KEY }}
+        run: |
+          set -euo pipefail
+
+          VERSION="${RELEASE_VERSION:-${RELEASE_TAG:-}}"
+          VERSION="${VERSION#v}"
+          if [ -z "$VERSION" ]; then
+            echo "Release version is empty"
+            exit 1
+          fi
+
+          bash .github/scripts/publish-s3.sh "$VERSION" artifacts
 
   # Removes the tag this run created when the build or publish failed, so a retry does not hit
   # "tag already exists" and no orphan tag is left behind. Runs as the GitHub App (munywele-bot)
