@@ -33,7 +33,7 @@ dotnet run --project src/Sms/FeeSyncer.Sms.csproj    # also src/Agent, src/Tray
 
 - NuGet lock files (`packages.lock.json`, `RestorePackagesWithLockFile`) are committed; CI caches on them. Regenerate with `dotnet restore --force-evaluate` after changing package versions.
 - `Sms` has `WarningsAsErrors=nullable`.
-- CI (`tests.yml`) runs build, `dotnet format --verify-no-changes`, tests, then publishes tray/console and compiles both Inno Setup installers against placeholder `build/` folders (`installer/code/*.iss` are included by the two top-level `.iss` files — keep both in sync).
+- CI (`ci.yml`) runs build, `dotnet format --verify-no-changes`, tests, then publishes tray/console and compiles both Inno Setup installers against placeholder `build/` folders (`installer/code/*.iss` are included by the two top-level `.iss` files — keep both in sync).
 
 ## Architecture
 
