@@ -345,37 +345,7 @@ jobs:
             exit 1
           fi
 
-          aws configure set default.s3.addressing_style path
-
-          for artifact in artifacts/FeeSyncer-Setup-${VERSION}.exe \
-            artifacts/FeeSyncer-Framework-Setup-${VERSION}.exe \
-            artifacts/FeeSyncer-Payload-${VERSION}.zip \
-            artifacts/FeeSyncer-Framework-Payload-${VERSION}.zip \
-            artifacts/FeeSyncer-Updater-Setup-${VERSION}.exe; do
-            if [ ! -f "$artifact" ]; then
-              echo "Expected artifact $artifact was not found"
-              exit 1
-            fi
-            aws s3 cp "$artifact" "s3://${S3_BUCKET}/${VERSION}/$(basename "$artifact")" \
-              --endpoint-url "$S3_ENDPOINT" \
-              --cache-control "public,max-age=31536000,immutable"
-          done
-
-          bash .github/scripts/build-manifest.sh "$VERSION" "${S3_PUBLIC_BASE_URL}/${VERSION}" artifacts latest.json
-
-          bash .github/scripts/finalize-manifest.sh latest.json
-
-          aws s3 cp latest.json "s3://${S3_BUCKET}/latest.json" \
-            --endpoint-url "$S3_ENDPOINT" \
-            --content-type "application/json" \
-            --cache-control "no-cache, no-store, must-revalidate"
-
-          if [ -f latest.json.sig ]; then
-            aws s3 cp latest.json.sig "s3://${S3_BUCKET}/latest.json.sig" \
-              --endpoint-url "$S3_ENDPOINT" \
-              --content-type "application/octet-stream" \
-              --cache-control "no-cache, no-store, must-revalidate"
-          fi
+          bash .github/scripts/publish-s3.sh "$VERSION" artifacts
 
   # Removes the tag this run created when the build or publish failed, so a retry does not hit
   # "tag already exists" and no orphan tag is left behind. Runs as the GitHub App (munywele-bot)

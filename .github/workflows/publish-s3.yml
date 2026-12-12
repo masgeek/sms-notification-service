@@ -1,0 +1,75 @@
+name: Publish S3
+
+# Manual retry for the public S3 update channel. Use it when the "Publish public S3 update channel"
+# step of a Release run failed after the GitHub release was created: it downloads that release's
+# installers and payloads and publishes them (and a freshly signed latest.json) to S3.
+
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Release tag to publish to S3, for example 5.0.0"
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: publish-s3
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    name: Publish Release to S3
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    # Holds UPDATE_SIGNING_KEY and the S3 credentials; same environment as Release.
+    environment: release-signing
+    env:
+      REQUIRE_SIGNATURE: ${{ vars.UPDATE_SIGNING_REQUIRED == 'false' && '0' || '1' }}
+    steps:
+      - name: Validate tag
+        env:
+          TAG: ${{ inputs.tag }}
+        run: |
+          set -euo pipefail
+          if ! [[ "$TAG" =~ ^[0-9]+\.[0-9]+\.[0-9]+([.-][0-9A-Za-z.-]+)?$ ]]; then
+            echo "::error::Tag '$TAG' is not a version like 5.0.0"
+            exit 1
+          fi
+
+      - name: Checkout scripts
+        uses: actions/checkout@v7
+        with:
+          sparse-checkout: |
+            .github/scripts
+            src/Shared/Updates/ManifestSignatureVerifier.cs
+          sparse-checkout-cone-mode: false
+
+      - name: Download release assets
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ inputs.tag }}
+        run: |
+          set -euo pipefail
+          mkdir artifacts
+          gh release download "$TAG" --repo "$GITHUB_REPOSITORY" --dir artifacts \
+            --pattern "FeeSyncer-Setup-*.exe" \
+            --pattern "FeeSyncer-Framework-Setup-*.exe" \
+            --pattern "FeeSyncer-Updater-Setup-*.exe" \
+            --pattern "FeeSyncer-Payload-*.zip" \
+            --pattern "FeeSyncer-Framework-Payload-*.zip"
+          ls -la artifacts
+
+      - name: Publish public S3 update channel
+        env:
+          AWS_ACCESS_KEY_ID: ${{ secrets.S3_ACCESS_KEY_ID }}
+          AWS_SECRET_ACCESS_KEY: ${{ secrets.S3_SECRET_ACCESS_KEY }}
+          AWS_DEFAULT_REGION: us-east-1
+          S3_ENDPOINT: https://s3.munywele.co.ke
+          S3_BUCKET: fee-syncer
+          S3_PUBLIC_BASE_URL: https://s3.munywele.co.ke/fee-syncer
+          UPDATE_SIGNING_KEY: ${{ secrets.UPDATE_SIGNING_KEY }}
+          TAG: ${{ inputs.tag }}
+        run: bash .github/scripts/publish-s3.sh "$TAG" artifacts
