@@ -62,12 +62,9 @@ jobs:
             NEEDED=true
             REASON="no previous tag"
           else
-            PATTERN='^(src/|installer/|publish\.ps1$|publish-framework\.ps1$|FeeSyncer\.slnx$|Directory\.Build\.targets$|Directory\.Packages\.props$|global\.json$|nuget\.config$)'
-            MATCHED=$(git diff --name-only "$PREV" HEAD | grep -E "$PATTERN" || true)
-            if [ -n "$MATCHED" ]; then
+            if bash .github/scripts/code-changed.sh "$PREV"; then
               NEEDED=true
               REASON="release-relevant files changed since $PREV"
-              echo "$MATCHED" | head -50
             else
               REASON="only non-release files changed since $PREV"
             fi
@@ -310,7 +307,8 @@ jobs:
           tag: ${{ needs.tag.outputs.new_tag }}
           name: Version ${{ needs.tag.outputs.new_tag }}
           body: ${{ needs.tag.outputs.changelog }}
-          makeLatest: true
+          # Immutable releases reject new assets once published: attach everything to a draft, publish last.
+          draft: true
           allowUpdates: true
           generateReleaseNotes: true
           skipIfReleaseExists: false
@@ -348,34 +346,89 @@ jobs:
             exit 1
           fi
 
-          aws configure set default.s3.addressing_style path
+          bash .github/scripts/publish-s3.sh "$VERSION" artifacts
 
-          for artifact in artifacts/FeeSyncer-Setup-${VERSION}.exe \
-            artifacts/FeeSyncer-Framework-Setup-${VERSION}.exe \
-            artifacts/FeeSyncer-Payload-${VERSION}.zip \
-            artifacts/FeeSyncer-Framework-Payload-${VERSION}.zip \
-            artifacts/FeeSyncer-Updater-Setup-${VERSION}.exe; do
-            if [ ! -f "$artifact" ]; then
-              echo "Expected artifact $artifact was not found"
-              exit 1
+      # Never publish a release with missing or truncated files: compare the draft's assets with what was built.
+      - name: Verify draft release assets
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          RELEASE_TAG: ${{ needs.tag.outputs.new_tag }}
+        run: |
+          set -euo pipefail
+          gh release view "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" --json assets \
+            --jq '.assets[] | "\(.name) \(.size)"' | sort > remote.txt
+
+          missing=0
+          for f in artifacts/FeeSyncer-*-win-x64.zip artifacts/FeeSyncer-*Setup-*.exe \
+                   artifacts/FeeSyncer-*Payload-*.zip artifacts/latest.json artifacts/latest.json.sig; do
+            [ -f "$f" ] || continue
+            line="$(basename "$f") $(wc -c < "$f" | tr -d ' ')"
+            if ! grep -qxF "$line" remote.txt; then
+              echo "::error::Draft release is missing or has a different size for: $line"
+              missing=1
             fi
-            aws s3 cp "$artifact" "s3://${S3_BUCKET}/${VERSION}/$(basename "$artifact")" \
-              --endpoint-url "$S3_ENDPOINT" \
-              --cache-control "public,max-age=31536000,immutable"
           done
+          [ "$(grep -c . remote.txt)" -ge 10 ] || { echo "::error::Draft release has fewer than 10 assets"; missing=1; }
+          [ "$missing" = 0 ] || exit 1
+          echo "All $(grep -c . remote.txt) assets are on the draft release." | tee -a "$GITHUB_STEP_SUMMARY"
 
-          bash .github/scripts/build-manifest.sh "$VERSION" "${S3_PUBLIC_BASE_URL}/${VERSION}" artifacts latest.json
+      # Last step: the GitHub release becomes public (and immutable) only after S3 has the files.
+      # If an earlier step fails the release stays a draft; fix and run "Publish S3" to finish it.
+      - name: Publish GitHub release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          RELEASE_TAG: ${{ needs.tag.outputs.new_tag }}
+        run: gh release edit "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" --draft=false --latest
 
-          bash .github/scripts/finalize-manifest.sh latest.json
+  # Removes the tag this run created when the build or publish failed, so a retry does not hit
+  # "tag already exists" and no orphan tag is left behind. Runs as the GitHub App (munywele-bot)
+  # because the tag ruleset blocks deletion by GITHUB_TOKEN; the app must have contents: write
+  # and bypass on that ruleset.
+  cleanup-tag:
+    name: Remove Tag After Failed Release
+    needs: [tag, build, release]
+    if: >
+      always() &&
+      needs.tag.outputs.release_needed == 'true' &&
+      needs.tag.outputs.new_tag != '' &&
+      (needs.build.result == 'failure' || needs.build.result == 'cancelled' ||
+       needs.release.result == 'failure' || needs.release.result == 'cancelled')
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Generate token
+        id: app-token
+        uses: actions/create-github-app-token@v3
+        with:
+          client-id: ${{ vars.APP_CLIENT_ID }}
+          private-key: ${{ secrets.APP_PRIVATE_KEY }}
+          permission-contents: write
 
-          aws s3 cp latest.json "s3://${S3_BUCKET}/latest.json" \
-            --endpoint-url "$S3_ENDPOINT" \
-            --content-type "application/json" \
-            --cache-control "no-cache, no-store, must-revalidate"
+      - name: Delete the draft release and tag unless the release is published
+        env:
+          GH_TOKEN: ${{ steps.app-token.outputs.token }}
+          TAG: ${{ needs.tag.outputs.new_tag }}
+          REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
 
-          if [ -f latest.json.sig ]; then
-            aws s3 cp latest.json.sig "s3://${S3_BUCKET}/latest.json.sig" \
-              --endpoint-url "$S3_ENDPOINT" \
-              --content-type "application/octet-stream" \
-              --cache-control "no-cache, no-store, must-revalidate"
+          # A published release is immutable (its tag cannot be reused), so leave it for a person.
+          # A draft release can still be removed together with its tag.
+          RELEASE=$(gh api "repos/$REPO/releases?per_page=100" --jq '[.[]|select(.tag_name==$ENV.TAG)][0]|if .==null then "" else "\(.id) \(.draft)" end')
+          if [ -n "$RELEASE" ]; then
+            ID="${RELEASE% *}"; DRAFT="${RELEASE#* }"
+            if [ "$DRAFT" != "true" ]; then
+              echo "::warning::Release $TAG is published, so it and its tag were kept."
+              echo "Kept tag $TAG: the release is already published." >> "$GITHUB_STEP_SUMMARY"
+              exit 0
+            fi
+            gh api -X DELETE "repos/$REPO/releases/$ID"
+            echo "Deleted draft release $TAG." | tee -a "$GITHUB_STEP_SUMMARY"
+          fi
+
+          if gh api "repos/$REPO/git/ref/tags/$TAG" >/dev/null 2>&1; then
+            gh api -X DELETE "repos/$REPO/git/refs/tags/$TAG"
+            echo "Deleted tag $TAG after a failed release." | tee -a "$GITHUB_STEP_SUMMARY"
+          else
+            echo "Tag $TAG does not exist; nothing to delete." | tee -a "$GITHUB_STEP_SUMMARY"
           fi
