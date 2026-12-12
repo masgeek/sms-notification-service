@@ -4,7 +4,7 @@ using FeeSyncer.Shared;
 
 namespace FeeSyncer.Agent.SchoolIntegration;
 
-internal sealed class FeeProcessorUpdateWorker(IOptions<AgentOptions> options) : BackgroundService
+internal sealed class FeeProcessorUpdateWorker(IOptions<AgentOptions> options, BusyTracker busy) : BackgroundService
 {
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
@@ -14,7 +14,8 @@ internal sealed class FeeProcessorUpdateWorker(IOptions<AgentOptions> options) :
             {
                 try
                 {
-                    await RunUpdateAsync(stoppingToken);
+                    using (busy.Begin("fee-processor-deploy"))
+                        await RunUpdateAsync(stoppingToken);
                 }
                 catch (Exception exception)
                 {
