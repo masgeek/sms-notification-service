@@ -178,6 +178,25 @@ jobs:
           7z a -tzip FeeSyncer-console-win-x64.zip "./build/console/*"
           7z a -tzip FeeSyncer-agent-win-x64.zip "./build/agent/*"
 
+      - name: Build update payloads
+        shell: bash
+        run: |
+          set -euo pipefail
+          make_payload() {
+            # $1 = build directory suffix ("" or "-framework"), $2 = output zip
+            rm -rf payload && mkdir payload
+            # Mirrors one version folder of the installer: service files at the root, then Agent, Tray and Console.
+            cp -r "build/service$1/." payload/
+            cp -r "build/agent$1" payload/Agent
+            cp -r "build/tray$1" payload/Tray
+            cp -r "build/console$1" payload/Console
+            find payload -name appsettings.Development.json -delete
+            (cd payload && 7z a -tzip "../$2" "./*")
+            rm -rf payload
+          }
+          make_payload "" "FeeSyncer-Payload-${VERSION}.zip"
+          make_payload "-framework" "FeeSyncer-Framework-Payload-${VERSION}.zip"
+
       - name: Install Inno Setup
         run: choco install innosetup -y
 
@@ -192,6 +211,9 @@ jobs:
           & "C:\Program Files (x86)\Inno Setup 6\ISCC.exe" "/DMyAppVersion=$env:VERSION" "installer\installer-framework.iss"
           if ($LASTEXITCODE -ne 0) { throw "Framework-dependent installer build failed with exit code $LASTEXITCODE" }
           Write-Host "Both installers built successfully."
+          Write-Host "Building updater installer..."
+          & "C:\Program Files (x86)\Inno Setup 6\ISCC.exe" "/DMyAppVersion=$env:VERSION" "installer\updater.iss"
+          if ($LASTEXITCODE -ne 0) { throw "Updater installer build failed with exit code $LASTEXITCODE" }
 
       - name: Verify version in build
         run: |
@@ -217,6 +239,7 @@ jobs:
         run: |
           cp installer/output/FeeSyncer-Setup-*.exe . 2>/dev/null || echo "Self-contained installer not found"
           cp installer/output/FeeSyncer-Framework-Setup-*.exe . 2>/dev/null || echo "Framework installer not found"
+          cp installer/output/FeeSyncer-Updater-Setup-*.exe . 2>/dev/null || echo "Updater installer not found"
           echo "=== Root directory ==="
           ls -la *.exe 2>/dev/null || echo "No .exe files found"
 
@@ -226,6 +249,7 @@ jobs:
           name: release-artifacts
           path: |
             FeeSyncer-*-win-x64.zip
+            FeeSyncer*-Payload-*.zip
             FeeSyncer*-Setup-*.exe
           retention-days: 1
 
@@ -234,6 +258,11 @@ jobs:
     needs: [tag, build]
     runs-on: ubuntu-latest
     timeout-minutes: 15
+    # Holds UPDATE_SIGNING_KEY; configure required reviewers on this environment (docs/update-signing-key.md).
+    environment: release-signing
+    env:
+      # Signing is mandatory. Set the repository variable UPDATE_SIGNING_REQUIRED=false only to bootstrap the first release.
+      REQUIRE_SIGNATURE: ${{ vars.UPDATE_SIGNING_REQUIRED == 'false' && '0' || '1' }}
     steps:
       - name: Download build artifacts
         uses: actions/download-artifact@v8
@@ -250,37 +279,20 @@ jobs:
           RELEASE_VERSION: ${{ needs.tag.outputs.version }}
           RELEASE_TAG: ${{ needs.tag.outputs.new_tag }}
           GITHUB_RELEASE_BASE_URL: https://github.com/${{ github.repository }}/releases/download
+          UPDATE_SIGNING_KEY: ${{ secrets.UPDATE_SIGNING_KEY }}
         run: |
           set -euo pipefail
 
           VERSION="${RELEASE_VERSION:-${RELEASE_TAG:-}}"
           VERSION="${VERSION#v}"
-          SELF_CONTAINED=$(find artifacts -maxdepth 1 -name "FeeSyncer-Setup-${VERSION}.exe" -print -quit)
-          FRAMEWORK=$(find artifacts -maxdepth 1 -name "FeeSyncer-Framework-Setup-${VERSION}.exe" -print -quit)
-          if [ -z "$VERSION" ] || [ -z "$RELEASE_TAG" ] || [ -z "$SELF_CONTAINED" ] || [ -z "$FRAMEWORK" ]; then
-            echo "Version, tag, or expected installer artifacts were not found"
+          if [ -z "$VERSION" ] || [ -z "$RELEASE_TAG" ]; then
+            echo "Version or tag is empty"
             exit 1
           fi
 
-          SELF_NAME=$(basename "$SELF_CONTAINED")
-          FRAMEWORK_NAME=$(basename "$FRAMEWORK")
-          jq -n \
-            --arg version "$VERSION" \
-            --arg publishedAt "$(date -u +%Y-%m-%dT%H:%M:%SZ)" \
-            --arg selfUrl "${GITHUB_RELEASE_BASE_URL}/${RELEASE_TAG}/${SELF_NAME}" \
-            --arg selfSha256 "$(sha256sum "$SELF_CONTAINED" | cut -d' ' -f1)" \
-            --argjson selfSize "$(stat -c%s "$SELF_CONTAINED")" \
-            --arg frameworkUrl "${GITHUB_RELEASE_BASE_URL}/${RELEASE_TAG}/${FRAMEWORK_NAME}" \
-            --arg frameworkSha256 "$(sha256sum "$FRAMEWORK" | cut -d' ' -f1)" \
-            --argjson frameworkSize "$(stat -c%s "$FRAMEWORK")" \
-            '{
-              version: $version,
-              publishedAt: $publishedAt,
-              installers: {
-                selfContained: { url: $selfUrl, sha256: $selfSha256, size: $selfSize },
-                framework: { url: $frameworkUrl, sha256: $frameworkSha256, size: $frameworkSize }
-              }
-            }' > artifacts/latest.json
+          bash .github/scripts/build-manifest.sh "$VERSION" "${GITHUB_RELEASE_BASE_URL}/${RELEASE_TAG}" artifacts artifacts/latest.json
+
+          bash .github/scripts/finalize-manifest.sh artifacts/latest.json
 
       - name: Create GitHub Release
         uses: ncipollo/release-action@v1.21.0
@@ -300,7 +312,10 @@ jobs:
             artifacts/FeeSyncer-console-win-x64.zip
             artifacts/FeeSyncer-Setup-*.exe
             artifacts/FeeSyncer-Framework-Setup-*.exe
-            artifacts/latest.json
+            artifacts/FeeSyncer-Updater-Setup-*.exe
+            artifacts/FeeSyncer-Payload-*.zip
+            artifacts/FeeSyncer-Framework-Payload-*.zip
+            artifacts/latest.json*
 
       - name: Publish public S3 update channel
         shell: bash
@@ -313,6 +328,7 @@ jobs:
           S3_PUBLIC_BASE_URL: https://s3.munywele.co.ke/fee-syncer
           RELEASE_VERSION: ${{ needs.tag.outputs.version }}
           RELEASE_TAG: ${{ needs.tag.outputs.new_tag }}
+          UPDATE_SIGNING_KEY: ${{ secrets.UPDATE_SIGNING_KEY }}
         run: |
           set -euo pipefail
 
@@ -325,45 +341,32 @@ jobs:
 
           aws configure set default.s3.addressing_style path
 
-          SELF_CONTAINED=$(find artifacts -maxdepth 1 -name "FeeSyncer-Setup-${VERSION}.exe" -print -quit)
-          FRAMEWORK=$(find artifacts -maxdepth 1 -name "FeeSyncer-Framework-Setup-${VERSION}.exe" -print -quit)
-          if [ -z "$SELF_CONTAINED" ] || [ -z "$FRAMEWORK" ]; then
-            echo "Expected installer artifacts were not found"
-            exit 1
-          fi
-
-          for artifact in "$SELF_CONTAINED" "$FRAMEWORK"; do
+          for artifact in artifacts/FeeSyncer-Setup-${VERSION}.exe \
+            artifacts/FeeSyncer-Framework-Setup-${VERSION}.exe \
+            artifacts/FeeSyncer-Payload-${VERSION}.zip \
+            artifacts/FeeSyncer-Framework-Payload-${VERSION}.zip \
+            artifacts/FeeSyncer-Updater-Setup-${VERSION}.exe; do
+            if [ ! -f "$artifact" ]; then
+              echo "Expected artifact $artifact was not found"
+              exit 1
+            fi
             aws s3 cp "$artifact" "s3://${S3_BUCKET}/${VERSION}/$(basename "$artifact")" \
               --endpoint-url "$S3_ENDPOINT" \
               --cache-control "public,max-age=31536000,immutable"
           done
 
-          SELF_NAME=$(basename "$SELF_CONTAINED")
-          FRAMEWORK_NAME=$(basename "$FRAMEWORK")
-          SELF_SHA256=$(sha256sum "$SELF_CONTAINED" | cut -d' ' -f1)
-          FRAMEWORK_SHA256=$(sha256sum "$FRAMEWORK" | cut -d' ' -f1)
-          SELF_SIZE=$(stat -c%s "$SELF_CONTAINED")
-          FRAMEWORK_SIZE=$(stat -c%s "$FRAMEWORK")
+          bash .github/scripts/build-manifest.sh "$VERSION" "${S3_PUBLIC_BASE_URL}/${VERSION}" artifacts latest.json
 
-          jq -n \
-            --arg version "$VERSION" \
-            --arg publishedAt "$(date -u +%Y-%m-%dT%H:%M:%SZ)" \
-            --arg selfUrl "${S3_PUBLIC_BASE_URL}/${VERSION}/${SELF_NAME}" \
-            --arg selfSha256 "$SELF_SHA256" \
-            --argjson selfSize "$SELF_SIZE" \
-            --arg frameworkUrl "${S3_PUBLIC_BASE_URL}/${VERSION}/${FRAMEWORK_NAME}" \
-            --arg frameworkSha256 "$FRAMEWORK_SHA256" \
-            --argjson frameworkSize "$FRAMEWORK_SIZE" \
-            '{
-              version: $version,
-              publishedAt: $publishedAt,
-              installers: {
-                selfContained: { url: $selfUrl, sha256: $selfSha256, size: $selfSize },
-                framework: { url: $frameworkUrl, sha256: $frameworkSha256, size: $frameworkSize }
-              }
-            }' > latest.json
+          bash .github/scripts/finalize-manifest.sh latest.json
 
           aws s3 cp latest.json "s3://${S3_BUCKET}/latest.json" \
             --endpoint-url "$S3_ENDPOINT" \
             --content-type "application/json" \
             --cache-control "no-cache, no-store, must-revalidate"
+
+          if [ -f latest.json.sig ]; then
+            aws s3 cp latest.json.sig "s3://${S3_BUCKET}/latest.json.sig" \
+              --endpoint-url "$S3_ENDPOINT" \
+              --content-type "application/octet-stream" \
+              --cache-control "no-cache, no-store, must-revalidate"
+          fi

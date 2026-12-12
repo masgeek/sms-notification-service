@@ -1,5 +1,5 @@
 using System.Net.Http;
-using System.Net.Http.Json;
+using System.Text.Json;
 
 namespace FeeSyncer.Shared;
 
@@ -29,13 +29,14 @@ public sealed record UpdateCheckResult(
 
 public sealed class UpdateChecker : IDisposable
 {
-    private const string PrimaryManifestUrl = "https://s3.munywele.co.ke/fee-syncer/latest.json";
-    private const string FallbackManifestUrl =
+    internal const string PrimaryManifestUrl = "https://s3.munywele.co.ke/fee-syncer/latest.json";
+    internal const string FallbackManifestUrl =
         "https://github.com/masgeek/sms-notification-service/releases/latest/download/latest.json";
     private readonly CancellationTokenSource _cts = new();
     private readonly SemaphoreSlim _checkLock = new(1, 1);
     private readonly HttpClient _httpClient;
     private readonly bool _ownsHttpClient;
+    private readonly ManifestSignatureVerifier _signatureVerifier;
     private readonly object _scheduleLock = new();
     private TimeSpan _checkInterval;
     private TaskCompletionSource _scheduleChanged = CreateScheduleSignal();
@@ -44,27 +45,37 @@ public sealed class UpdateChecker : IDisposable
     public event Action<string, string>? UpdateAvailable;
 
     public UpdateChecker()
-        : this(new HttpClient(), ownsHttpClient: true, UpdateCheckSchedule.DefaultInterval)
+        : this(new HttpClient(), ownsHttpClient: true, UpdateCheckSchedule.DefaultInterval, ManifestSignatureVerifier.Production)
     {
     }
 
     public UpdateChecker(TimeSpan checkInterval)
-        : this(new HttpClient(), ownsHttpClient: true, checkInterval)
+        : this(new HttpClient(), ownsHttpClient: true, checkInterval, ManifestSignatureVerifier.Production)
     {
     }
 
     public UpdateChecker(HttpClient httpClient)
-        : this(httpClient, ownsHttpClient: false, UpdateCheckSchedule.DefaultInterval)
+        : this(httpClient, ownsHttpClient: false, UpdateCheckSchedule.DefaultInterval, ManifestSignatureVerifier.Production)
     {
     }
 
-    private UpdateChecker(HttpClient httpClient, bool ownsHttpClient, TimeSpan checkInterval)
+    public UpdateChecker(HttpClient httpClient, ManifestSignatureVerifier signatureVerifier)
+        : this(httpClient, ownsHttpClient: false, UpdateCheckSchedule.DefaultInterval, signatureVerifier)
+    {
+    }
+
+    private UpdateChecker(
+        HttpClient httpClient,
+        bool ownsHttpClient,
+        TimeSpan checkInterval,
+        ManifestSignatureVerifier signatureVerifier)
     {
         if (checkInterval <= TimeSpan.Zero)
             throw new ArgumentOutOfRangeException(nameof(checkInterval));
 
         _httpClient = httpClient;
         _ownsHttpClient = ownsHttpClient;
+        _signatureVerifier = signatureVerifier;
         _checkInterval = checkInterval;
         AppLogger.Info("Updater", $"UpdateChecker initialized with interval {FeeProcessorInterval.Format(checkInterval)}");
     }
@@ -248,7 +259,10 @@ public sealed class UpdateChecker : IDisposable
         using var response = await _httpClient.SendAsync(request, ct);
         response.EnsureSuccessStatusCode();
 
-        var manifest = await response.Content.ReadFromJsonAsync<UpdateManifest>(ct)
+        var manifestBytes = await response.Content.ReadAsByteArrayAsync(ct);
+        await VerifySignatureAsync(manifestUrl, manifestBytes, ct);
+
+        var manifest = JsonSerializer.Deserialize<UpdateManifest>(manifestBytes, ManifestJsonOptions)
             ?? throw new InvalidOperationException("The update manifest was empty.");
         var latest = manifest.Version?.TrimStart('v');
         if (!Version.TryParse(latest, out _))
@@ -260,6 +274,28 @@ public sealed class UpdateChecker : IDisposable
         ValidateInstaller(installer, latest);
 
         return (manifest, latest, installer!);
+    }
+
+    private static readonly JsonSerializerOptions ManifestJsonOptions = new(JsonSerializerDefaults.Web);
+
+    /// <summary>
+    /// Enforces the detached signature (<c>latest.json.sig</c>) once public keys are pinned.
+    /// With no pinned keys the check is skipped so releases signed before key rollout keep working.
+    /// </summary>
+    private async Task VerifySignatureAsync(string manifestUrl, byte[] manifestBytes, CancellationToken ct)
+    {
+        if (_signatureVerifier.KeyCount == 0)
+            return;
+
+        using var request = new HttpRequestMessage(HttpMethod.Get, manifestUrl + ".sig");
+        request.Headers.UserAgent.ParseAdd("FeeSyncer/1.0");
+        using var response = await _httpClient.SendAsync(request, ct);
+        if (!response.IsSuccessStatusCode)
+            throw new InvalidOperationException("The update manifest signature could not be downloaded.");
+
+        var signature = await response.Content.ReadAsByteArrayAsync(ct);
+        if (!_signatureVerifier.Verify(manifestBytes, signature))
+            throw new InvalidOperationException("The update manifest signature is invalid.");
     }
 
     private sealed class UpdateManifest

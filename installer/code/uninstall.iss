@@ -5,6 +5,10 @@ var
 begin
   Log('=== Uninstall started ===');
 
+  { Remove the junction first so nothing can follow it into a version folder. The folders are removed by [UninstallDelete]. }
+  if DirExists(ExpandConstant('{app}\current')) then
+    RunCmd(ExpandConstant('{cmd}'), '/C rmdir "' + ExpandConstant('{app}\current') + '"');
+
   Log('Closing tray app...');
   Exec('taskkill.exe', '/f /im {#TrayAppName}.exe', '', SW_HIDE, ewWaitUntilTerminated, ExitCode);
   if ExitCode = 0 then

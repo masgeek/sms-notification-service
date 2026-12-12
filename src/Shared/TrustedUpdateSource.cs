@@ -4,10 +4,25 @@ internal static class TrustedUpdateSource
 {
     private const string GitHubReleasePath = "/masgeek/sms-notification-service/releases/download/";
 
-    public static bool IsTrustedInstaller(Uri uri, string version)
+    public static bool IsTrustedInstaller(Uri uri, string version) => IsTrusted(uri, version, ".exe");
+
+    public static bool IsTrustedPayload(Uri uri, string version) => IsTrusted(uri, version, ".zip");
+
+    private static bool IsTrusted(Uri uri, string version, string extension)
     {
+#if DEBUG
+        // Local dev walkthrough only (docs/silent-auto-updater-dev.md); compiled out of Release builds.
+        if (Environment.GetEnvironmentVariable("FEESYNCER_DEV_TRUST_LOCALHOST") == "1" &&
+            uri.IsLoopback &&
+            uri.AbsolutePath.EndsWith(extension, StringComparison.OrdinalIgnoreCase) &&
+            uri.AbsolutePath.Contains($"/{version}/", StringComparison.Ordinal))
+        {
+            return true;
+        }
+#endif
+
         if (uri.Scheme != Uri.UriSchemeHttps ||
-            !uri.AbsolutePath.EndsWith(".exe", StringComparison.OrdinalIgnoreCase))
+            !uri.AbsolutePath.EndsWith(extension, StringComparison.OrdinalIgnoreCase))
         {
             return false;
         }
