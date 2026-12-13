@@ -10,6 +10,7 @@ internal sealed class UpdaterWorker(
     UpdaterControlState control,
     UpdaterStatusHolder status,
     InstallInfo install,
+    IInstallRegistry registry,
     UpdateAlerter alerter,
     string settingsPath,
     ILogger<UpdaterWorker> logger) : BackgroundService
@@ -43,6 +44,7 @@ internal sealed class UpdaterWorker(
         var health = TimeSpan.FromMinutes(Math.Max(1, settings.HealthCheckMinutes));
 
         var recovered = await orchestrator.RecoverAsync(health, ct);
+        SyncInstallRegistration();
         if (recovered is not null)
         {
             if (recovered.Outcome is ApplyOutcome.RolledBack or ApplyOutcome.Failed)
@@ -115,6 +117,9 @@ internal sealed class UpdaterWorker(
                     if (result.Outcome == ApplyOutcome.RolledBack)
                         await AlertAsync("rollback", pending!.Version, result.Message, ct);
 
+                    if (result.Outcome is ApplyOutcome.Applied or ApplyOutcome.RolledBack)
+                        SyncInstallRegistration();
+
                     lastBusy = result.Outcome == ApplyOutcome.Deferred;
                     logger.LogInformation("[Updater] Apply {Outcome}: {Message}", result.Outcome, result.Message);
                     Report(lastBusy ? "waiting" : "idle", result.Message);
@@ -161,6 +166,13 @@ internal sealed class UpdaterWorker(
 
             await control.WaitAsync(wait < TimeSpan.FromSeconds(5) ? TimeSpan.FromSeconds(5) : wait, ct);
         }
+    }
+
+    // Apps & features shows what Inno wrote at install time; keep it on the version the junction actually runs.
+    private void SyncInstallRegistration()
+    {
+        if (layout.CurrentVersion() is { } version)
+            InstallRegistration.Sync(registry, version, message => logger.LogWarning("[Updater] {Message}", message));
     }
 
     private async Task CheckAsync(UpdaterSettings settings, CancellationToken ct)
