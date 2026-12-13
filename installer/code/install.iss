@@ -84,7 +84,7 @@ var
   ResultCode: Integer;
   TrayPath: String;
 begin
-  TrayPath := ExpandConstant('{app}\current\{#TrayDir}\{#TrayAppName}.exe');
+  TrayPath := ExpandConstant('{app}\launcher\{#TrayLauncherExe}');
   Result := ExecAsOriginalUser(TrayPath, Arguments, ExtractFileDir(TrayPath), SW_SHOWNORMAL,
     ewNoWait, ResultCode);
   if not Result then
@@ -110,7 +110,7 @@ begin
 
   if InstallTrayApp and StartTrayAfter then
   begin
-    TrayPath := ExpandConstant('{app}\current\{#TrayDir}\{#TrayAppName}.exe');
+    TrayPath := ExpandConstant('{app}\launcher\{#TrayLauncherExe}');
     CommandLine := '/c timeout /t 2 /nobreak >nul & start "" "' + TrayPath + '" --setup';
     Log('Scheduling tray app to start after installer exit...');
     ShellExec('', ExpandConstant('{cmd}'), CommandLine, ExpandConstant('{app}'), SW_HIDE, ewNoWait, ResultCode);

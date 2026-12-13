@@ -1,0 +1,27 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!--
+    Starts the best FeeSyncer Tray build and falls back to an older one when it dies during startup, so a broken Tray
+    release can never leave users without a tray. Dependency-free on purpose: it is published self-contained and
+    trimmed so it runs on machines without the .NET runtime, in both installer flavors.
+  -->
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net10.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <WarningsAsErrors>nullable</WarningsAsErrors>
+    <RuntimeIdentifiers>win-x64</RuntimeIdentifiers>
+    <RestorePackagesWithLockFile>true</RestorePackagesWithLockFile>
+    <ApplicationIcon>..\Tray\favicon.ico</ApplicationIcon>
+    <AssemblyName>FeeSyncer.TrayLauncher</AssemblyName>
+    <RootNamespace>FeeSyncer.TrayLauncher</RootNamespace>
+    <InvariantGlobalization>true</InvariantGlobalization>
+    <UseSystemResourceKeys>true</UseSystemResourceKeys>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <Compile Include="..\Shared\Updates\TrayComponent.cs" Link="TrayComponent.cs" />
+  </ItemGroup>
+
+</Project>

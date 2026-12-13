@@ -23,7 +23,7 @@ jq --argjson sequence "$NOW" --arg issuedAt "$ISSUED" --arg expiresAt "$EXPIRES"
     sequence: $sequence,
     issuedAt: $issuedAt,
     expiresAt: $expiresAt,
-    channels: { stable: ({ version: .version, publishedAt: .publishedAt, installers: .installers } + (if .payloads then { payloads: .payloads } else {} end) + (if .deltas then { deltas: .deltas } else {} end) + (if .notes then { notes: .notes } else {} end)) }
+    channels: { stable: ({ version: .version, publishedAt: .publishedAt, installers: .installers } + (if .payloads then { payloads: .payloads } else {} end) + (if .trayPayloads then { trayPayloads: .trayPayloads } else {} end) + (if .deltas then { deltas: .deltas } else {} end) + (if .notes then { notes: .notes } else {} end)) }
   }' "$FILE" > "$TMP"
 mv "$TMP" "$FILE"
 

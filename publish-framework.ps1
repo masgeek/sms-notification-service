@@ -16,6 +16,7 @@ $agentPublish = "build\agent-framework"
 $trayPublish = "build\tray-framework"
 $consolePublish = "build\console-framework"
 $updaterPublish = "build\updater-framework"
+$launcherPublish = "build\launcher"
 $runtime = "win-x64"
 $configuration = "Release"
 
@@ -43,9 +44,13 @@ dotnet publish src/Console/FeeSyncer.Console.csproj -c $configuration -r $runtim
 Write-Host "Publishing FeeSyncer.Updater (framework-dependent)..." -ForegroundColor Cyan
 dotnet publish src/Updater/FeeSyncer.Updater.csproj -c $configuration -r $runtime --no-self-contained -o $updaterPublish
 
+Write-Host "Publishing FeeSyncer.TrayLauncher (self-contained, trimmed; shared by both flavors)..." -ForegroundColor Cyan
+dotnet publish src/TrayLauncher/FeeSyncer.TrayLauncher.csproj -c $configuration -r $runtime --self-contained -p:PublishSingleFile=true -p:PublishTrimmed=true -o $launcherPublish
+
 Write-Host "`nDone. Output:" -ForegroundColor Green
 Write-Host "  build\service-framework\    -> FeeSyncer.Sms.exe"
 Write-Host "  build\agent-framework\      -> FeeSyncer.Agent.exe"
 Write-Host "  build\tray-framework\       -> FeeSyncer.Tray.exe"
 Write-Host "  build\console-framework\    -> FeeSyncer.Console.exe"
 Write-Host "  build\updater-framework\  -> FeeSyncer.Updater.exe"
+Write-Host "  build\launcher\            -> FeeSyncer.TrayLauncher.exe (self-contained, shared)"
