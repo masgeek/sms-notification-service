@@ -52,14 +52,17 @@
             <TextBlock x:Name="AlertText" Margin="16,0,0,0" TextWrapping="Wrap" Foreground="DarkRed"/>
         </StackPanel>
 
-        <TextBlock Grid.Row="8" x:Name="MessageText" Margin="0,8,0,0" TextWrapping="Wrap" Foreground="DarkRed"/>
+        <StackPanel Grid.Row="8" Margin="0,8,0,0">
+            <ProgressBar x:Name="BusyBar" Height="4" IsIndeterminate="True" Visibility="Collapsed" Margin="0,0,0,6"/>
+            <TextBlock x:Name="MessageText" TextWrapping="Wrap" FontWeight="SemiBold"/>
+        </StackPanel>
 
         <WrapPanel Grid.Row="9" HorizontalAlignment="Right">
-            <Button Content="Check now" Click="Check_Click" Margin="0,0,8,6" Padding="12,4"/>
-            <Button Content="Update now" Click="UpdateNow_Click" Margin="0,0,8,6" Padding="12,4"/>
-            <Button Content="Pause 1 hour" Click="Snooze1_Click" Margin="0,0,8,6" Padding="12,4"/>
-            <Button Content="Pause 24 hours" Click="Snooze24_Click" Margin="0,0,8,6" Padding="12,4"/>
-            <Button Content="Resume" Click="Resume_Click" Margin="0,0,0,6" Padding="12,4"/>
+            <Button x:Name="CheckButton" Content="Check now" Click="Check_Click" Margin="0,0,8,6" Padding="12,4"/>
+            <Button x:Name="UpdateNowButton" Content="Update now" Click="UpdateNow_Click" Margin="0,0,8,6" Padding="12,4"/>
+            <Button x:Name="Snooze1Button" Content="Pause 1 hour" Click="Snooze1_Click" Margin="0,0,8,6" Padding="12,4"/>
+            <Button x:Name="Snooze24Button" Content="Pause 24 hours" Click="Snooze24_Click" Margin="0,0,8,6" Padding="12,4"/>
+            <Button x:Name="ResumeButton" Content="Resume" Click="Resume_Click" Margin="0,0,0,6" Padding="12,4"/>
         </WrapPanel>
     </Grid>
 </Window>
