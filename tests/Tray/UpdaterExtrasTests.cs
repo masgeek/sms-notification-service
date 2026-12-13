@@ -642,3 +642,66 @@ public sealed class UpdaterStatusExtrasTests
         UpdaterStatusText.Alert(status).Should().Be("rollback 2.0.0");
     }
 }
+
+public sealed class UpdaterFeedbackTextTests
+{
+    private static UpdaterStatus Status(string state, string? pending = null, string? result = null) =>
+        new(state, "1.0.0", pending, result, DateTimeOffset.UtcNow);
+
+    [Fact]
+    public void Working_Text_Names_What_Is_Running()
+    {
+        UpdaterStatusText.Working("CHECK").Should().Contain("Checking");
+        UpdaterStatusText.Working("UPDATE_NOW").Should().Contain("install");
+    }
+
+    [Fact]
+    public void CheckFinished_Shows_The_Result_The_Updater_Reported()
+    {
+        UpdaterStatusText.CheckFinished(Status("idle", result: "Staged 5.2.0.")).Should().Be("Check finished: Staged 5.2.0.");
+        UpdaterStatusText.CheckFinished(null).Should().Be("The check finished.");
+    }
+
+    [Fact]
+    public void UpdateProgress_Is_Shown_Only_While_Something_Is_Queued_Or_Applying()
+    {
+        UpdaterStatusText.UpdateProgress(Status("applying", "5.2.0")).Should().Contain("Installing");
+        UpdaterStatusText.UpdateProgress(Status("waiting", "5.2.0")).Should().Contain("5.2.0").And.Contain("idle");
+        UpdaterStatusText.UpdateProgress(Status("idle")).Should().BeNull();
+        UpdaterStatusText.UpdateProgress(null).Should().BeNull();
+    }
+
+    [Theory]
+    [InlineData(0, "Updates resumed.")]
+    [InlineData(60, "Updates paused for 1 hour.")]
+    [InlineData(1440, "Updates paused for 24 hours.")]
+    [InlineData(30, "Updates paused for 30 minutes.")]
+    public void SnoozeConfirmed_Describes_The_Pause(int minutes, string expected) =>
+        UpdaterStatusText.SnoozeConfirmed(minutes).Should().Be(expected);
+
+    [Fact]
+    public void The_Updater_Window_Loads_And_Exposes_Its_Buttons()
+    {
+        Exception? failure = null;
+        var thread = new Thread(() =>
+        {
+            try
+            {
+                var window = new FeeSyncer.Tray.UpdaterWindow();
+                window.FindName("CheckButton").Should().NotBeNull();
+                window.FindName("UpdateNowButton").Should().NotBeNull();
+                window.FindName("BusyBar").Should().NotBeNull();
+                window.FindName("MessageText").Should().NotBeNull();
+            }
+            catch (Exception ex)
+            {
+                failure = ex;
+            }
+        });
+        thread.SetApartmentState(ApartmentState.STA);
+        thread.Start();
+        thread.Join();
+
+        failure.Should().BeNull();
+    }
+}
