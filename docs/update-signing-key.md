@@ -6,6 +6,8 @@ The update signing key is an ECDSA P-256 key pair. The release job signs `latest
 publishes `latest.json.sig`. The Updater and the Tray verify it with the **public** key pinned in the code, and reject
 any manifest that doesn't verify. Details of the update flow are in [silent-auto-updater.md](silent-auto-updater.md).
 
+**Current state:** one production public key is already pinned in `UpdateSigningKeys.PinnedPublicKeys` (`src/Shared/Updates/ManifestSignatureVerifier.cs`), `UPDATE_SIGNING_KEY` is read by the `release-signing` environment, and signing is mandatory in `release.yml` and `publish-s3.yml`. No second ("next") key is pinned yet, so section 8 is still to be done. Sections 2 to 6 are the procedure for generating and pinning a key, kept for rotation or recovery.
+
 | | Private key | Public key |
 |---|---|---|
 | File | `update-signing.pem` | `update-signing.pub.der` (and the base64 of it) |
@@ -77,7 +79,7 @@ the unencrypted `update-signing.pem`.
 Recommended: a protected environment so signing needs a reviewer's approval.
 
 1. Repository **Settings > Environments > New environment**, name it `release-signing`.
-2. Add **Required reviewers** (at least two people), and restrict it to the `develop` and `main` branches.
+2. Add **Required reviewers** (at least two people), and restrict it to the `develop` and `main` branches. Release and Publish S3 both use this environment; if releases are also started by pushing a version tag, allow tags in that deployment rule too.
 3. Add the secret to that environment:
 
 ```powershell
@@ -93,7 +95,7 @@ Get-Content -Raw update-signing.pem | gh secret set UPDATE_SIGNING_KEY --repo ma
 
 ### What CI enforces
 
-Signing is mandatory. During a release, `finalize-manifest.sh`:
+Signing is mandatory. During a release, and when the manual Publish S3 workflow republishes a manifest, `finalize-manifest.sh`:
 
 1. fails if `UPDATE_SIGNING_KEY` is not set;
 2. signs `latest.json` and checks the signature against the key's own public half;
@@ -147,7 +149,7 @@ curl.exe -L -o latest.json.sig https://github.com/masgeek/sms-notification-servi
 openssl dgst -sha256 -verify update-signing.pub.pem -signature latest.json.sig latest.json
 ```
 
-Expected output: `Verified OK`. Signing is over the exact bytes of `latest.json`; any re-saving or reformatting breaks it.
+Expected output: `Verified OK`. Signing is over the exact bytes of `latest.json`; any re-saving or reformatting breaks it. Each manifest is also valid for 30 days (`expiresAt`); the Updater rejects an expired one until a new release or a Publish S3 run signs a fresh manifest.
 
 ## 8. Rotate the key
 

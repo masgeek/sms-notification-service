@@ -1,7 +1,7 @@
 # FeeSyncer Silent Auto-Updater: Implementation Plan
 
 **Classification: IITA Internal Use**
-**Status:** Proposal for review (revised: hybrid staged/apply-at-restart design, section 3A; spike checklist 3A.8). No code has been changed. Nothing below is implemented.
+**Status:** Design document, partly implemented on `develop`. The original proposal text below is kept as written (sections 0 to 11 describe the design and the decisions, and the "Current state" table in section 2 describes the code before implementation). See "Implementation status" for what exists today. PR #110 (branch `feature/updater-extras`) is not merged and is not reflected here.
 **Scope:** `D:\dev\dotnet\sms-notification-service` (`develop`)
 
 ---
@@ -13,6 +13,20 @@ Add a SYSTEM-level **`FeeSyncer.Updater` Windows service** that checks, download
 Because installers are unsigned and the manifest (`latest.json`) is unsigned, **the unattended path must not ship until the manifest is signed** with a pinned-key signature (ECDSA P-256). Today an attacker who could write to the S3 bucket or the GitHub release could get arbitrary code run as the logged-in admin, but only after a UAC prompt showing "Unknown publisher". A silent SYSTEM updater removes that human speed bump, so integrity must move into the protocol.
 
 Key decisions to make before coding are in section 11.
+
+### Implementation status (verified against `develop`)
+
+| Phase | Shipped | Not built |
+|---|---|---|
+| 0 Spikes, decisions, signing in CI | Signing key pinned; `release.yml` signs `latest.json` (mandatory) and verifies it against the pinned key (`verify-pinned-signature.sh`); manifest schema 2 fields added additively; signed manifests are valid 30 days (the design text says 90) | Spikes S1-S11 (no disposable VM with Servy was available), so every Servy-related assumption is still unmeasured |
+| 1 Shared manifest, verification, policy | `SignedUpdateManifest`, `ManifestSignatureVerifier`, `UpdatePolicy`, `UpdaterSettings`; the Tray manual flow (`UpdateChecker`) verifies the signature | A Servy-specific service-control implementation: `ScmServiceControl` drives both Servy and `sc.exe` services through the SCM |
+| 2 Busy status | Busy-status pipes in Sms and Agent (`FeeSyncer.Status.<service>`), `BusyTracker`; Sms waits up to 30 s for in-flight sends on stop | Verification that the Agent drains on stop |
+| 3 Layout and installer | Versioned layout and `current` junction in both installers, services registered against `current\`, `HKLM\SOFTWARE\Munywele\FeeSyncer` keys, flat-layout migration, CI smoke test | `/UNATTENDED` and `/RESULTFILE` switches |
+| 4 Updater service and installer | `src/Updater`, `installer/updater.iss`, ACL-protected `Updates` directory, signed-manifest check, size and SHA-256 verified payload download, unpack into `versions\`, `pending.json`, `status.json` | `release-updater.yml` and `updater-v*` tags (the Updater installer is built by `release.yml`), resumable download, free-disk check, per-file hash list, Windows Event Log events |
+| 5 Apply at restart and rollback | `AtRestart` mode (applies when the Updater next starts), health check, junction-flip rollback, quarantine, restart-intent marker | Servy hook or service-dependency ordering (S4/S7) |
+| 6 Forced controlled restart | `Immediate`, `InWindow` and `AtRestart` modes, maintenance window, busy gate, `MaxPendingDays`, `urgent` | Full-installer path for `requiresInstaller` releases (skipped instead), Tray relaunch in user sessions, Add/Remove Programs version, updating the Updater itself |
+| 7 Tray integration | Automatic Updates window with status, check now, update now, snooze, over the `FeeSyncer.Updater.Control` pipe | Elevated settings apply from the Tray (settings are edited in `updatersettings.json`); `UpdateChecker` does not defer to the service |
+| 8 Rollout and docs | Operations guide ([silent-auto-updater.md](silent-auto-updater.md)), local test bench | Canary rollout, default-on for new installs (the Updater installer is run per machine) |
 
 ---
 

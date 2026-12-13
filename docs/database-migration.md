@@ -7,7 +7,7 @@ required to add another database provider.
 
 - `Microsoft.Data.SqlClient` connection and exception types
 - `SqlDependency` and Service Broker notifications
-- `TOP 100`, `dbo` qualification, and `SYSUTCDATETIME()`
+- `TOP 100`, `dbo` qualification (listener query), and `GETDATE()` in the tray insert (the repository passes UTC timestamps as parameters)
 - SQL Server system catalogs used by diagnostics
 - `DATETIME` and `DATETIMEOFFSET` assumptions
 - Tray notification insertion and connection-string editing
@@ -58,7 +58,7 @@ Implementations could use:
 Move provider-specific statements behind a repository/dialect implementation:
 
 - Batch limiting: `TOP` versus `LIMIT`
-- Current UTC timestamp expression
+- Current timestamp expression (`GETDATE()` in the tray insert; the repository already passes parameters)
 - Identifier qualification
 - Identity/auto-increment syntax
 - Catalog and table-existence queries

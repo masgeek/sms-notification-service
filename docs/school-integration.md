@@ -105,7 +105,9 @@ fee-syncer/agent/key/<token-hash>/work
 ```
 
 If `MqttUsername` is empty, the Agent token is used as the MQTT username. The
-configured password is sent as the MQTT password.
+configured password is sent as the MQTT password. Because of that, the Agent
+refuses to connect to an unencrypted `ws://` broker that is not a loopback
+address while `MqttUsername` is empty; use `wss://` or set `MqttUsername`.
 
 Accepted notifications must be version 1 `work_available` messages with a valid
 event ID, job ID, operation, and timestamp. Duplicate, stale, future-dated,
@@ -113,7 +115,8 @@ wrong-topic, malformed, and oversized notifications are ignored.
 
 On connection or notification, MQTT wakes the HTTP lease loop immediately. HTTP
 polling continues on the server-advertised cadence while MQTT is disconnected or
-disabled. MQTT never provides executable work and never gates work discovery.
+disabled (`Agent:MqttEnabled=false` is a supported HTTP-only mode). MQTT never
+provides executable work and never gates work discovery.
 
 The Agent uses MQTT 5 with a stable client ID, clean start disabled, and a
 bounded persistent session. If `MqttClientId` is blank, a nonsecret identifier is
@@ -172,6 +175,23 @@ Gateways should return validation failures as HTTP 422 with a stable `code`, a
 human-readable `message`, and an `errors` object keyed by record and field path.
 The Agent logs those details without logging the submitted record payload.
 
+### Failure handling
+
+The work loop keeps running through gateway errors rather than stopping:
+
+| Condition | Behavior |
+|---|---|
+| HTTP 401 (non-lease call) or 403 | Logged as critical; wait 5 minutes, then poll again. Re-enroll if it persists |
+| HTTP 404 or 405 on a non-lease call | Treated as an incompatible protocol configuration; wait 5 minutes, then poll again |
+| HTTP 429 | Wait for `Retry-After` (30 seconds if absent), capped at 1 hour |
+| 401, 409, 428 or 404 on a lease-mutating call | Lease lost: discard the job and poll for authoritative work |
+| Other 4xx | Failure is reported to the gateway for that job |
+| Timeouts, transport errors, 5xx | Exponential backoff from 1 second up to 60 seconds with +/-20% jitter |
+
+Lease renewal tolerates up to two consecutive timeouts or transport/5xx errors;
+a third, a lost lease, or an authentication error stops the job. Shutdown
+requests during any of these waits end the worker cleanly.
+
 ## Local API
 
 The default base URL is `http://127.0.0.1:8001/api/`. The Agent uses:
@@ -193,8 +213,9 @@ kept synchronized whenever that contract changes.
 
 ## Fee Processor Updates
 
-When enabled, `FeeProcessorUpdateWorker` runs independently of gateway jobs. It
-can back up `.env` and the previous Git commit, stop configured Windows services,
+When enabled (`Agent:FeeProcessorUpdateEnabled`), `FeeProcessorUpdateWorker`
+runs independently of gateway jobs; intervals longer than 30 days are waited
+out in chunks. It can back up `.env` and the previous Git commit, stop configured Windows services,
 update a configured Git branch or tag, run `pnpm install`, `pnpm build`, Composer,
 and Laravel migration/cache commands, and restart the configured services.
 Missing pnpm or a failed pnpm install/build is logged but does not stop the
@@ -207,6 +228,11 @@ updates, including configuration failures and exceptions, do not write to the
 Agent console or Agent HTTP log category.
 
 ## Diagnostics
+
+The Agent publishes a read-only busy status on the local named pipe
+`FeeSyncer.Status.FeeSyncer.Agent` (reasons `sync-job`, `payment`,
+`fee-processor-deploy`) so the `FeeSyncer.Updater` service does not restart it
+mid-job. The SMS service publishes `sms-batch` on `FeeSyncer.Status.FeeSyncer.Sms`.
 
 The Agent defines process-local .NET metrics for MQTT connections,
 notifications, work checks, and lease latency. No exporter is configured by
