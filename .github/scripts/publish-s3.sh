@@ -12,9 +12,11 @@ DIR="${2:?artifacts dir}"
 : "${S3_ENDPOINT:?}" "${S3_BUCKET:?}" "${S3_PUBLIC_BASE_URL:?}"
 
 aws configure set default.s3.addressing_style path
-# The endpoint rejects some multipart completions ("InvalidPart: ETag mismatch"). Installers are well
-# under 1 GB, so send them as a single PUT, and retry transient errors.
-aws configure set default.s3.multipart_threshold 1GB
+# Cloudflare's Free plan caps a request body at 100 MB, so a single PUT of a large installer is
+# rejected with 413. Upload in 8 MB parts above 16 MB so no request nears the cap. The size check
+# below catches a bad multipart completion ("InvalidPart: ETag mismatch") and retries the file.
+aws configure set default.s3.multipart_threshold 16MB
+aws configure set default.s3.multipart_chunksize 8MB
 aws configure set default.retry_mode standard
 aws configure set default.max_attempts 5
 
