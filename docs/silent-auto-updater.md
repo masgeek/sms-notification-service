@@ -99,6 +99,16 @@ Set `alertWebhookUrl` to an **https** URL to also receive each alert as a JSON P
 ### Release notes
 The release changelog (first 4000 characters) is published in the signed manifest. While an update is waiting, the Tray window shows it under "What's new". The existing Pause 1 hour / 24 hours buttons postpone the apply.
 
+## The Tray updates on its own track
+
+The Tray is a separate component, so a broken Tray release cannot touch the services and a service release cannot break the Tray.
+
+- **Tray payload.** Each release also publishes `FeeSyncer-Tray-Payload-<ver>.zip` and `FeeSyncer-Framework-Tray-Payload-<ver>.zip` (the Tray files at the zip root), listed in the signed manifest under `trayPayloads`. The Updater downloads and verifies it like any payload and unpacks it to `{app}\tray-releases\<ver>`, keeping the newest two. It needs no busy gate, maintenance window or service restart, and it is skipped when `pinnedVersion`, `maxVersion`, a pause, a block list or the rollout percentage excludes it.
+- **Launcher.** The shortcuts and the Startup entry start `{app}\launcher\FeeSyncer.TrayLauncher.exe` (installed unversioned, self-contained, same in both flavors). It starts the newest Tray build it knows (a `tray-releases` folder or the Tray bundled with the services). If that build exits within 20 seconds with a non-zero code it is added to the per-user list `%LOCALAPPDATA%\FeeSyncer\tray-bad.txt` and the next newest build starts. The bundled Tray is never blacklisted, so there is always a last resort. Its log is `%LOCALAPPDATA%\FeeSyncer\logs\tray-launcher.log`.
+- **Restart into the new build.** A running Tray checks every 15 minutes. When a newer, not-bad build is installed and no Tray window is open, it hands over to the launcher (`--wait-pid`) and exits; the launcher starts the new build and falls back to the old one if it cannot start.
+- **Full installs reset it.** Installing or reinstalling FeeSyncer deletes `tray-releases`, so the Tray bundled with that install is authoritative again; the Updater stages a newer Tray afterwards if the manifest has one.
+- **Limits.** Machines installed before the launcher existed need one full install to get it; until then the Updater does not download Tray payloads. The services and the Tray can run different versions for a while after a release, so changes to the Tray-to-service contract (pipes, config files) must stay compatible across one release.
+
 ## Safety behaviour
 - Manifest and installer/payload hashes are verified; the manifest signature is mandatory for the Updater.
 - Each signed manifest is valid for 30 days from signing (`expiresAt`). The Updater rejects an expired manifest ("The manifest has expired") until a new one is published by a release or by the Publish S3 workflow, which re-signs it.

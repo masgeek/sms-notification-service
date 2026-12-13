@@ -18,6 +18,7 @@ internal sealed class TrayIcon : IDisposable
     private readonly UpdateChecker _updater;
     private readonly TaskbarIcon _icon;
     private readonly DispatcherTimer _statusTimer;
+    private readonly TrayUpdateWatcher _trayUpdates = new();
     private ServiceControllerStatus _lastNotifiedStatus = (ServiceControllerStatus)(-1);
 
     private ControlPanel? _controlPanel;
@@ -38,7 +39,7 @@ internal sealed class TrayIcon : IDisposable
         _icon.LeftClickCommand = new DelegateCommand(_ => ShowControlPanel());
         _icon.TrayMouseDoubleClick += (_, _) => ShowControlPanel();
         _icon.ContextMenu = BuildContextMenu();
-        _icon.ForceCreate(enablesEfficiencyMode: false);
+        CreateNotificationIcon();
 
         _monitor.StatusChanged += OnStatusChanged;
         _updater.UpdateAvailable += OnUpdateAvailable;
@@ -49,6 +50,31 @@ internal sealed class TrayIcon : IDisposable
         _statusTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(10) };
         _statusTimer.Tick += (_, _) => UpdateIcon();
         _statusTimer.Start();
+    }
+
+    /// <summary>
+    /// Windows binds a notification-icon GUID to the binary's path. H.NotifyIcon derives the default GUID from
+    /// the process path, and after an automatic update the same <c>current\Tray</c> path starts a different
+    /// version's binary, so the shell can refuse the registration ("TryCreate failed"). Retry once with a GUID
+    /// that also depends on the version so an update can never leave the tray unable to start.
+    /// </summary>
+    private void CreateNotificationIcon()
+    {
+        for (var attempt = 0; ; attempt++)
+        {
+            try
+            {
+                _icon.ForceCreate(enablesEfficiencyMode: false);
+                return;
+            }
+            catch (InvalidOperationException ex) when (attempt == 0)
+            {
+                AppLogger.Warn("Tray", $"Notification icon registration failed ({ex.Message}); retrying with a per-version icon id.");
+                var id = H.NotifyIcon.Core.TrayIcon.CreateUniqueGuidFromString(
+                    $"{H.NotifyIcon.Core.TrayIcon.GetProcessPath()}_{VersionHelper.GetCurrentVersion()}");
+                _icon.TrayIcon.UpdateId(id);
+            }
+        }
     }
 
     private void OnStatusChanged(ServiceStatusInfo info)
@@ -290,6 +316,7 @@ internal sealed class TrayIcon : IDisposable
         AppLogger.Info("Tray", "Disposing TrayIcon");
         _monitor.Dispose();
         _updater.Dispose();
+        _trayUpdates.Dispose();
         _icon.Dispose();
         _statusTimer.Stop();
     }

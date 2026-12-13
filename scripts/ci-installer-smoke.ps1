@@ -50,6 +50,7 @@ function Assert-VersionedLayout([string]$step) {
     foreach ($file in 'FeeSyncer.Sms.exe', 'Agent\FeeSyncer.Agent.exe') {
         Assert (Test-Path (Join-Path $AppDir "current\$file")) "$step : current\$file exists"
     }
+    Assert (Test-Path (Join-Path $AppDir 'launcher\FeeSyncer.TrayLauncher.exe')) "$step : tray launcher is installed outside the versioned folders"
     $layout = (Get-ItemProperty 'HKLM:\SOFTWARE\Munywele\FeeSyncer').LayoutVersion
     Assert ($layout -eq 1) "$step : registry LayoutVersion is 1"
     Assert ((Get-BinPath 'FeeSyncer.Sms') -match [regex]::Escape('current\FeeSyncer.Sms.exe')) "$step : Sms service runs from current"
@@ -91,6 +92,7 @@ Assert (-not (Get-Service 'FeeSyncer.Sms' -ErrorAction SilentlyContinue)) 'unins
 Assert (-not (Get-Service 'FeeSyncer.Agent' -ErrorAction SilentlyContinue)) 'uninstall : Agent service removed'
 Assert (-not (Test-Path (Join-Path $AppDir 'current'))) 'uninstall : current link removed'
 Assert (-not (Test-Path (Join-Path $AppDir 'versions'))) 'uninstall : versions removed'
+Assert (-not (Test-Path (Join-Path $AppDir 'launcher'))) 'uninstall : launcher removed'
 Remove-Leftovers
 
 # 4. Upgrade from the old flat layout -----------------------------------------------------------

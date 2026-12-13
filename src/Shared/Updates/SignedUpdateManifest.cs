@@ -74,6 +74,9 @@ public sealed class ChannelRelease
     /// <summary>Optional per-flavor payload zips; preferred over <see cref="Payload"/> when present.</summary>
     public ManifestInstallers? Payloads { get; set; }
 
+    /// <summary>Optional per-flavor Tray-only payload zips (Tray files at the zip root). Applied without a service restart.</summary>
+    public ManifestInstallers? TrayPayloads { get; set; }
+
     /// <summary>Remote kill switch: no new installs while true.</summary>
     public bool Paused { get; set; }
 

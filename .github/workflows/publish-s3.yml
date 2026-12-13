@@ -62,6 +62,8 @@ jobs:
             --pattern "FeeSyncer-Updater-Setup-*.exe" \
             --pattern "FeeSyncer-Payload-*.zip" \
             --pattern "FeeSyncer-Framework-Payload-*.zip" \
+            --pattern "FeeSyncer-Tray-Payload-*.zip" \
+            --pattern "FeeSyncer-Framework-Tray-Payload-*.zip" \
             --pattern "FeeSyncer-Delta-*.zip" \
             --pattern "FeeSyncer-Framework-Delta-*.zip"
           ls -la artifacts

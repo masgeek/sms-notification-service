@@ -15,6 +15,7 @@ FeeSyncer (repo `sms-notification-service`) is a .NET 10, Windows-only suite (`F
 | `src/Shared` | Config path resolution, Serilog setup, service control/monitoring, update checking/download, signed-manifest/updater engine (`Shared/Updates`), busy-status pipes, fee-processor deploy helpers |
 | `src/Tray` | WPF (`net10.0-windows`) tray app that manages both services, config, enrollment, logs, self-update |
 | `src/Console` | Console service monitor |
+| `src/TrayLauncher` | Tiny self-contained exe the shortcuts start: runs the newest Tray build and falls back to an older one if it dies during startup (`Shared/Updates/TrayComponent.cs` is compiled into it; see `docs/silent-auto-updater.md`) |
 
 Tests: `tests/{Sms,Agent,Tray}` (xUnit + Moq + FluentAssertions, no live SQL/MQTT/school API needed; `tests/Tray` also holds the updater and update-manifest tests). `docs/PROJECT_SUMMARY.md` is a detailed reference; source is authoritative when they differ.
 

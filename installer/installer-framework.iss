@@ -39,6 +39,7 @@
 #define LogRetentionDays "7"
 #define MaxLogFileSizeMb "10"
 #define TrayDir          "Tray"
+#define TrayLauncherExe "FeeSyncer.TrayLauncher.exe"
 #define ConsoleDir       "Console"
 #define AgentDir         "Agent"
 #define FrameworkInstall true
@@ -102,17 +103,20 @@ Source: "..\build\service-framework\*"; DestDir: "{app}\versions\{#MyAppVersion}
 Source: "..\build\agent-framework\*"; DestDir: "{app}\versions\{#MyAppVersion}\{#AgentDir}"; Flags: ignoreversion recursesubdirs createallsubdirs; Excludes: "appsettings.Development.json"
 Source: "..\build\tray-framework\*"; DestDir: "{app}\versions\{#MyAppVersion}\{#TrayDir}"; Flags: ignoreversion recursesubdirs createallsubdirs; Excludes: "appsettings.Development.json"
 Source: "..\build\console-framework\*"; DestDir: "{app}\versions\{#MyAppVersion}\{#ConsoleDir}"; Flags: ignoreversion recursesubdirs createallsubdirs; Excludes: "appsettings.Development.json"
+; The launcher is not versioned: it starts the newest Tray build that works and falls back to an older one, so a broken
+; Tray release cannot leave anyone without a tray. It is self-contained in both flavors.
+Source: "..\build\launcher\*"; DestDir: "{app}\launcher"; Flags: ignoreversion; Excludes: "*.pdb"
 
 ; ============================================================================
 ; [Icons] - Start Menu shortcut
 ; ============================================================================
 [Icons]
-Name: "{group}\{#MyAppName}"; Filename: "{app}\current\{#TrayDir}\{#TrayAppName}.exe"; Comment: "Open SMS Notification Service tray app"; Check: ShouldInstallTrayApp
+Name: "{group}\{#MyAppName}"; Filename: "{app}\launcher\{#TrayLauncherExe}"; WorkingDir: "{app}\launcher"; Comment: "Open SMS Notification Service tray app"; Check: ShouldInstallTrayApp
 
 ; Startup folder (all-users — matches admin install mode)
 Name: "{commonstartup}\{#TrayAppDisplay}"; \
-    Filename: "{app}\current\{#TrayDir}\{#TrayAppName}.exe"; \
-    WorkingDir: "{app}\current\{#TrayDir}"; \
+    Filename: "{app}\launcher\{#TrayLauncherExe}"; \
+    WorkingDir: "{app}\launcher"; \
     Comment: "Start SMS Notification Service Tray"; \
     Check: ShouldInstallTrayApp
 
@@ -126,9 +130,14 @@ Root: HKLM; Subkey: "SOFTWARE\Munywele\FeeSyncer"; ValueType: string; ValueName:
 Root: HKLM; Subkey: "SOFTWARE\Munywele\FeeSyncer"; ValueType: string; ValueName: "Flavor"; ValueData: "Framework"; Flags: uninsdeletevalue
 Root: HKLM; Subkey: "SOFTWARE\Munywele\FeeSyncer"; ValueType: dword; ValueName: "LayoutVersion"; ValueData: 1; Flags: uninsdeletevalue
 
+[InstallDelete]
+; A full install makes the bundled Tray authoritative again; the Updater stages a newer Tray release afterwards if one exists.
+Type: filesandordirs; Name: "{app}\tray-releases"
+
 [UninstallDelete]
 ; Versions staged later by the Updater are not in the uninstall log.
 Type: filesandordirs; Name: "{app}\versions"
+Type: filesandordirs; Name: "{app}\tray-releases"
 
 ; ============================================================================
 ; [Code] - Pascal Script (modular includes)

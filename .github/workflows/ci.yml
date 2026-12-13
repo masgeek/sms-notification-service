@@ -101,6 +101,9 @@ jobs:
       - name: Publish tray app
         run: dotnet publish src/Tray/FeeSyncer.Tray.csproj -c Release -r win-x64 --self-contained -o build\tray
 
+      - name: Publish tray launcher (self-contained, trimmed)
+        run: dotnet publish src/TrayLauncher/FeeSyncer.TrayLauncher.csproj -c Release -r win-x64 --self-contained -p:PublishSingleFile=true -p:PublishTrimmed=true -o build\launcher
+
       - name: Verify tray app binary
         shell: bash
         run: |
@@ -157,6 +160,8 @@ jobs:
            echo placeholder > build\tray\FeeSyncer.Tray.exe
           mkdir build\console
            echo placeholder > build\console\FeeSyncer.Console.exe
+          mkdir build\launcher
+           echo placeholder > build\launcher\FeeSyncer.TrayLauncher.exe
 
       - name: Compile and validate
         uses: Minionguyjpro/Inno-Setup-Action@v1.3.0
@@ -183,6 +188,8 @@ jobs:
            echo placeholder > build\tray-framework\FeeSyncer.Tray.exe
           mkdir build\console-framework
            echo placeholder > build\console-framework\FeeSyncer.Console.exe
+          mkdir build\launcher
+           echo placeholder > build\launcher\FeeSyncer.TrayLauncher.exe
 
       - name: Compile and validate
         uses: Minionguyjpro/Inno-Setup-Action@v1.3.0
@@ -227,6 +234,8 @@ jobs:
            echo placeholder > build\tray\FeeSyncer.Tray.exe
           mkdir build\console
            echo placeholder > build\console\FeeSyncer.Console.exe
+          mkdir build\launcher
+           echo placeholder > build\launcher\FeeSyncer.TrayLauncher.exe
 
       - name: Compile installer
         uses: Minionguyjpro/Inno-Setup-Action@v1.3.0

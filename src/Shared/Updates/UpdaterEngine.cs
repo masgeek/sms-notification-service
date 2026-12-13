@@ -39,6 +39,7 @@ public sealed class UpdaterEngine
     private readonly UpdaterPaths _paths;
     private readonly Func<DateTimeOffset> _now;
     private readonly IReadOnlyList<string> _manifestUrls;
+    private readonly Func<string, Version?>? _readTrayVersion;
 
     public UpdaterEngine(
         HttpClient http,
@@ -47,7 +48,8 @@ public sealed class UpdaterEngine
         VersionLayout layout,
         UpdaterPaths paths,
         Func<DateTimeOffset>? now = null,
-        IReadOnlyList<string>? manifestUrls = null)
+        IReadOnlyList<string>? manifestUrls = null,
+        Func<string, Version?>? readTrayVersion = null)
     {
         _http = http;
         _verifier = verifier;
@@ -56,6 +58,7 @@ public sealed class UpdaterEngine
         _paths = paths;
         _now = now ?? (() => DateTimeOffset.UtcNow);
         _manifestUrls = manifestUrls ?? [UpdateChecker.PrimaryManifestUrl, UpdateChecker.FallbackManifestUrl];
+        _readTrayVersion = readTrayVersion;
     }
 
     public async Task<StageResult> CheckAndStageAsync(UpdaterSettings settings, UpdaterIdentity identity, CancellationToken ct)
@@ -135,6 +138,10 @@ public sealed class UpdaterEngine
 
         _state.SaveSequence(Math.Max(context.LastSeenSequence, manifest.Sequence));
 
+        // The Tray updates on its own track: no service restart, so no busy gate or maintenance window.
+        if ((decision.Release ?? manifest.ResolveChannel(settings.Channel)) is { } trayRelease)
+            await StageTrayAsync(trayRelease, identity, settings, ct).ConfigureAwait(false);
+
         if (decision.Outcome == UpdateOutcome.UpToDate)
             return new StageResult(StageOutcome.UpToDate, decision.Reason);
 
@@ -194,6 +201,57 @@ public sealed class UpdaterEngine
         pending = new PendingUpdate(version, identity.InstalledVersion, _now(), release.Urgent, TrimNotes(release.Notes));
         _state.SavePending(pending);
         return new StageResult(StageOutcome.Staged, $"Staged {version}.", pending);
+    }
+
+    // Unpacks a newer Tray build next to the versioned layout. The running Tray notices it and restarts into it; a build that
+    // fails to start is skipped by the launcher, so a bad Tray release cannot lock anyone out. Never throws.
+    private async Task StageTrayAsync(ChannelRelease release, UpdaterIdentity identity, UpdaterSettings settings, CancellationToken ct)
+    {
+        try
+        {
+            var payload = identity.Flavor == UpdateInstallerFlavor.Framework ? release.TrayPayloads?.Framework : release.TrayPayloads?.SelfContained;
+            var version = (payload?.Version ?? release.Version)?.TrimStart('v');
+            if (payload is null || release.Paused || !Version.TryParse(version, out var parsedTarget))
+                return;
+
+            var target = TrayComponent.Normalize(parsedTarget);
+
+            if (release.BlockedVersions?.Contains(version!, StringComparer.OrdinalIgnoreCase) == true)
+                return;
+
+            if (settings.PinnedVersion is not null && Version.TryParse(settings.PinnedVersion, out var pinned) && target != pinned)
+                return;
+
+            if (settings.MaxVersion is not null && Version.TryParse(settings.MaxVersion, out var ceiling) && target > ceiling)
+                return;
+
+            if (UpdatePolicy.RolloutBucket(identity.MachineId, $"tray-{target}") >= Math.Clamp(release.RolloutPercent, 0, 100))
+                return;
+
+            // Without the launcher nothing would ever start a staged Tray build, so do not download one.
+            if (!File.Exists(TrayComponent.LauncherPath(_paths.AppRoot)))
+                return;
+
+            var highest = TrayComponent.Highest(_paths.AppRoot, _readTrayVersion);
+            if (highest is not null && target <= highest)
+                return;
+
+            var zip = await DownloadArtifactAsync(payload.Url, payload.Size, payload.Sha256, version!, $"tray-{version}.zip", ct).ConfigureAwait(false);
+            try
+            {
+                TrayComponent.Stage(_paths.AppRoot, version!, zip);
+                TrayComponent.Prune(_paths.AppRoot);
+                AppLogger.Info("Updater", $"Tray {version} is installed (it was {(highest is null ? "not found" : highest.ToString())}); a running Tray restarts into it when idle.");
+            }
+            finally
+            {
+                TryDelete(zip);
+            }
+        }
+        catch (Exception ex) when (ex is HttpRequestException or InvalidDataException or InvalidOperationException or IOException or UnauthorizedAccessException)
+        {
+            AppLogger.Warn("Updater", $"Tray update skipped: {ex.Message}");
+        }
     }
 
     private sealed record FetchedManifest(SignedUpdateManifest Manifest, byte[] Bytes, byte[] Signature);

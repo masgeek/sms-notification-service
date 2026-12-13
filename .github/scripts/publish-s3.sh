@@ -28,9 +28,10 @@ FILES=(
   "FeeSyncer-Updater-Setup-${VERSION}.exe"
 )
 
-# Optional deltas (built by the release workflow when a previous payload exists).
-for delta in "$DIR"/FeeSyncer-Delta-*-to-"${VERSION}".zip "$DIR"/FeeSyncer-Framework-Delta-*-to-"${VERSION}".zip; do
-  [ -f "$delta" ] && FILES+=("$(basename "$delta")")
+# Optional files: deltas (built when a previous payload exists) and Tray-only payloads (absent on releases before they existed).
+for optional in "$DIR"/FeeSyncer-Delta-*-to-"${VERSION}".zip "$DIR"/FeeSyncer-Framework-Delta-*-to-"${VERSION}".zip \
+                "$DIR/FeeSyncer-Tray-Payload-${VERSION}.zip" "$DIR/FeeSyncer-Framework-Tray-Payload-${VERSION}.zip"; do
+  [ -f "$optional" ] && FILES+=("$(basename "$optional")")
 done
 
 for name in "${FILES[@]}"; do
