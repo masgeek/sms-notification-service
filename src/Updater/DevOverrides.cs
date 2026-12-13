@@ -79,6 +79,14 @@ internal static class DevOverrides
         null;
 #endif
 
+    /// <summary>A simulated dev run (FEESYNCER_DEV_STATE_DIR) must not rewrite the developer's real uninstall entry.</summary>
+    public static IInstallRegistry InstallRegistry() =>
+#if DEBUG
+        Env("FEESYNCER_DEV_STATE_DIR") is not null ? new NullInstallRegistry() : new WindowsInstallRegistry();
+#else
+        new WindowsInstallRegistry();
+#endif
+
 #if DEBUG
     private static DevServiceSimulator? _simulator;
 
@@ -155,6 +163,19 @@ internal sealed class DevServiceSimulator : IServiceControl, IStatusProbe
 
         var busy = File.Exists(Path.Combine(_stateDir, "dev-busy.txt"));
         return Task.FromResult<BusyStatus?>(new BusyStatus(serviceName, state.Version, busy, busy ? ["dev-busy"] : [], DateTimeOffset.UtcNow));
+    }
+}
+#endif
+
+#if DEBUG
+internal sealed class NullInstallRegistry : IInstallRegistry
+{
+    public bool KeyExists(string subKey, RegistryViewKind view) => false;
+
+    public string? GetString(string subKey, string name, RegistryViewKind view) => null;
+
+    public void SetString(string subKey, string name, string value, RegistryViewKind view)
+    {
     }
 }
 #endif

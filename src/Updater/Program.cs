@@ -44,6 +44,7 @@ builder.Services.AddSingleton(install);
 builder.Services.AddSingleton(paths);
 builder.Services.AddSingleton<UpdateStateStore>();
 builder.Services.AddSingleton<IJunction, WindowsJunction>();
+builder.Services.AddSingleton(DevOverrides.InstallRegistry());
 builder.Services.AddSingleton<VersionLayout>();
 builder.Services.AddSingleton<IServiceControl>(sp =>
     DevOverrides.ServiceControl(sp.GetRequiredService<VersionLayout>(), stateDir, services) ?? new ScmServiceControl());
@@ -82,6 +83,7 @@ builder.Services.AddHostedService(sp => new UpdaterWorker(
     sp.GetRequiredService<UpdaterControlState>(),
     sp.GetRequiredService<UpdaterStatusHolder>(),
     install,
+    sp.GetRequiredService<IInstallRegistry>(),
     sp.GetRequiredService<UpdateAlerter>(),
     settingsPath,
     sp.GetRequiredService<ILogger<UpdaterWorker>>()));
