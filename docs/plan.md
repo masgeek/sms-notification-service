@@ -5,14 +5,16 @@
 - Separate SMS, Agent, Tray, Console, and Shared projects
 - SQL Server Service Broker listener and retry poller
 - Serialized SMS processing with retryable/non-retryable outcomes
-- Exponential retry scheduling with jitter
+- Exponential retry scheduling with jitter (401, 403, 408, 429 and 5xx are retried)
 - Startup configuration and database validation
 - Standalone MQTT/HTTP school integration Agent
 - Resumable student and fee snapshots
 - Approved payment write-back
 - Tray-based configuration, enrollment, diagnostics, and service management
 - Scheduled and manual Fee Processor deployment support
-- Self-contained and framework-dependent installers
+- Self-contained and framework-dependent installers with a versioned `versions\<ver>` + `current` layout
+- Signed update manifest (ECDSA P-256, pinned key), signed in CI
+- `FeeSyncer.Updater` service and installer (staging, apply behind a busy gate, rollback); see [silent-auto-updater.md](silent-auto-updater.md) for what is still open
 
 ## Reliability Priorities
 
@@ -32,10 +34,11 @@ concurrent API floods.
 Pause SMS calls after repeated transient provider failures and probe recovery
 after a cooldown.
 
-### 4. MQTT-Independent Agent Operation
+### 4. Heartbeat Isolation
 
-Either reject `MqttEnabled=false` explicitly or implement a supported bounded
-HTTP polling mode. Keep MQTT outages from delaying heartbeats if practical.
+`MqttEnabled=false` is supported: the Agent polls over HTTP regardless of MQTT.
+Heartbeats are still sent from the work loop, so a long job delays them; keep
+MQTT outages and long jobs from delaying heartbeats if practical.
 
 ### 5. Credential Protection
 
@@ -46,7 +49,7 @@ explicit NTFS permissions during installation.
 
 - Validate and normalize phone numbers before sending
 - Add throughput, failure, retry, heartbeat, and upload metrics with an exporter
-- Add Authenticode signing or a cryptographically signed update manifest
+- Add Authenticode signing of the installers (the update manifest is already cryptographically signed)
 - Add notification history and richer diagnostics
 - Validate all tray fields before saving
 - Complete manual notification Amount handling
@@ -57,7 +60,7 @@ explicit NTFS permissions during installation.
 
 - Make the console installer option meaningful or remove it
 - Verify both .NET and Windows Desktop runtimes in framework installation
-- Align CI pull-request triggers with auto-review requirements
+- Run CI on pull requests (the trigger is commented out; the auto-review workflow was removed)
 - Reconcile student contract JSON schema and serializer output
 - Add SQL Server integration tests
 - Add Agent worker/gateway orchestration tests

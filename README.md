@@ -11,6 +11,7 @@ and school-system synchronization.
 | `FeeSyncer.Agent` | Synchronizes students and fees, records approved payments, and can update the local fee processor |
 | `FeeSyncer.Tray` | Manages both Windows services, configuration, enrollment, logs, and diagnostics |
 | `FeeSyncer.Console` | Console-based service monitor |
+| `FeeSyncer.Updater` | Separately installed Windows service that stages and applies signed updates (see [Silent Auto-Updater](docs/silent-auto-updater.md)) |
 | `FeeSyncer.Shared` | Shared configuration, service-control, validation, update, and deployment support |
 
 The SMS and school-agent workloads run as separate processes. A failure in one
@@ -28,7 +29,8 @@ SQL Server sms_notifications
 ```
 
 `TableChangeListener` performs startup catch-up and receives one-shot
-`SqlDependency` notifications. `RetryPoller` checks time-eligible retries.
+`SqlDependency` notifications; a 30-second sweep re-registers a dormant
+subscription. `RetryPoller` checks time-eligible retries.
 `NotificationProcessor` serializes in-process batches with `SemaphoreSlim` and
 processes at most 100 eligible rows per query.
 
@@ -87,8 +89,10 @@ CREATE TABLE dbo.sms_notifications (
 ```
 
 The active statuses are `PENDING`, `PROCESSED`, and `CANCELLED`. `FAILED` is
-reserved. Non-retryable HTTP failures are cancelled immediately; retryable
-failures use exponential backoff with random +/-20 percent jitter.
+reserved. HTTP 401, 403, 408, 429 and 5xx responses and transport errors are
+retryable: they are rescheduled with exponential backoff and random +/-20
+percent jitter, and cancelled once `max_retries` is reached. Other 4xx
+responses are cancelled immediately.
 
 ## Configuration
 
@@ -100,11 +104,15 @@ Installed configuration is machine-wide:
 | Agent | `C:\ProgramData\Munywele\FeeSyncer\agentsettings.json` |
 | Logs | `C:\ProgramData\Munywele\FeeSyncer\logs\` |
 
-Release builds load packaged `appsettings.json`, environment-specific JSON,
-environment variables, command-line arguments, and then the ProgramData file.
-The later ProgramData values win. Debug builds use development configuration
-instead of the machine file. This Debug/Release choice is compile-time; it is
-not controlled solely by `DOTNET_ENVIRONMENT`.
+The SMS service in a Release build loads packaged `appsettings.json`,
+environment-specific JSON, environment variables, command-line arguments, and
+then the ProgramData file; the ProgramData values win. Debug builds skip the
+machine file and use development configuration instead. This Debug/Release
+choice is compile-time; it is not controlled solely by `DOTNET_ENVIRONMENT`.
+
+The Agent loads packaged defaults, environment-specific JSON, the shared
+machine `appsettings.json`, and `agentsettings.json` in every build, and then
+applies environment variables and command-line arguments last.
 
 Use the tray application's **Settings** screen for normal configuration. The
 files contain credentials as plain JSON, so restrict access to ProgramData and
@@ -194,13 +202,13 @@ dotnet run --project src/Agent/FeeSyncer.Agent.csproj
 dotnet run --project src/Tray/FeeSyncer.Tray.csproj
 ```
 
-The repository currently contains 73 xUnit tests:
+The repository currently contains 223 xUnit tests:
 
 | Test project | Count |
 |---|---:|
-| SMS | 18 |
+| SMS | 23 |
 | Agent | 36 |
-| Tray | 19 |
+| Tray (also covers the shared update and updater code) | 164 |
 
 Tests do not require a live SQL Server, SMS provider, MQTT broker, or school API.
 
@@ -211,17 +219,23 @@ Tests do not require a live SQL Server, SMS provider, MQTT broker, or school API
 ./publish-framework.ps1
 ```
 
-The scripts publish SMS, Agent, Tray, and Console applications. Build the Inno
-Setup installers with:
+The scripts publish SMS, Agent, Tray, Console, and Updater applications. Build
+the Inno Setup installers with:
 
 ```powershell
 & "C:\Program Files (x86)\Inno Setup 6\ISCC.exe" /DMyAppVersion=1.2.3 installer\installer.iss
 & "C:\Program Files (x86)\Inno Setup 6\ISCC.exe" /DMyAppVersion=1.2.3 installer\installer-framework.iss
+& "C:\Program Files (x86)\Inno Setup 6\ISCC.exe" /DMyAppVersion=1.2.3 installer\updater.iss
 ```
 
-The installer places binaries under `C:\Program Files\FeeSyncer`, creates both
-Windows services as manual and stopped, and can launch the tray with `--setup`.
-Configure and start services from the Control Panel after installation.
+The FeeSyncer installers place each release under
+`C:\Program Files\FeeSyncer\versions\<version>` and point the
+`C:\Program Files\FeeSyncer\current` junction at it. Both Windows services are
+registered against `current\...` with delayed-auto startup and are left
+stopped after a fresh install; the installer can launch the tray with
+`--setup`. Configure and start services from the Control Panel after
+installation. The separate `FeeSyncer-Updater-Setup-<version>.exe` installs the
+optional `FeeSyncer.Updater` service.
 
 See [Deployment Guide](docs/deployment.md) for layouts, service commands,
 upgrades, logging, and troubleshooting.
@@ -236,8 +250,9 @@ The tray application provides:
 - Agent enrollment and MQTT diagnostics
 - Fee Processor update configuration and manual update execution
 - Log viewing and manual SMS insertion
-- Connection validation and release checks
+- Connection validation and release checks against the signed update manifest
 - Hash-verified installer download and elevated self-update with service-state restoration
+- An **Automatic Updates** window (status, check now, update now, snooze) that talks to the `FeeSyncer.Updater` service when it is installed
 - An About dialog available from the Control Panel and tray menu
 
 The current installer uses an all-users Startup-folder shortcut when tray
@@ -245,18 +260,27 @@ startup is selected.
 
 ## CI/CD
 
-- `.github/workflows/ci.yml` runs on non-documentation pushes and manual dispatch.
-- Successful CI runs on `develop` can create or update a release PR to `main`.
-- Successful CI runs on `main` can publish four ZIPs, two installers, and an update manifest to the public GitHub release, while the two installer executables are also published to the public S3 update channel.
+- `.github/workflows/ci.yml` (CI) runs on non-documentation pushes and manual dispatch.
+- `release-pr.yml` (Release PR): a successful CI run on `develop` opens or updates a release PR to `main`, but only when shipped code (`src/`, `installer/`, publish scripts, solution/build files) changed since `main`.
+- `release.yml` (Release): runs after a successful CI run on `main`, on a pushed `<major>.<minor>.<patch>` tag, or by manual dispatch (from `main`, or with the `tag` of an existing tag that is on `main`). It tags only when shipped code changed, builds on Windows, and publishes to a draft GitHub release, verifies the draft's assets, then publishes it. It signs `latest.json` with the `UPDATE_SIGNING_KEY` secret (environment `release-signing`) and finally publishes the S3 update channel. A failed run removes the draft release and the tag it created.
+- `publish-s3.yml` (Publish S3): manual retry that downloads a release's installers and payloads and republishes them, with a freshly signed manifest, to S3.
+- `renovate-refresh.yml` (Renovate Refresh): weekly rebase request for stale Renovate PRs.
+
+A release contains four self-contained ZIPs (SMS, Agent, Tray, Console), the
+self-contained, framework-dependent, and updater installers, two update payload
+ZIPs, and the signed `latest.json` with `latest.json.sig`. The same installers,
+payloads, `latest.json`, and signature are published to the public S3 channel;
+S3 objects are uploaded in 8 MB parts to stay under Cloudflare's 100 MB body cap.
 
 Public update metadata is available at
-`https://s3.munywele.co.ke/fee-syncer/latest.json`. Versioned artifacts are
-limited to the two installer executables under
-`https://s3.munywele.co.ke/fee-syncer/<version>/`. S3 write
-credentials are repository secrets and are never embedded in the application.
-If the S3 manifest is unavailable or invalid, clients fall back to the public
-GitHub release `latest.json`; both channels require exact size and SHA-256
-verification before installation.
+`https://s3.munywele.co.ke/fee-syncer/latest.json`, with its detached signature
+at `latest.json.sig`. Versioned artifacts live under
+`https://s3.munywele.co.ke/fee-syncer/<version>/`. S3 write credentials are
+repository secrets and are never embedded in the application. If the S3
+manifest is unavailable or invalid, clients fall back to the public GitHub
+release `latest.json`. Clients verify the manifest signature against the public
+key pinned in the code and require exact size and SHA-256 verification before
+installation. See [Update Signing Key](docs/update-signing-key.md).
 
 Versions are generated from conventional commits during release. The release
 workflow updates `Directory.Build.props` only in its build workspace.
@@ -267,4 +291,7 @@ workflow updates `Directory.Build.props` only in its build workspace.
 - [School Integration Agent](docs/school-integration.md)
 - [Project Reference](docs/PROJECT_SUMMARY.md)
 - [Tray Application](docs/tray-app-plan.md)
+- [Silent Auto-Updater](docs/silent-auto-updater.md) (operations), [local test bench](docs/silent-auto-updater-dev.md), and [design plan](docs/silent-auto-updater-plan.md)
+- [Update Signing Key](docs/update-signing-key.md)
+- [Installer](installer/README.md)
 - [Database Migration Notes](docs/database-migration.md)

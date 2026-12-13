@@ -18,11 +18,13 @@ prototype plan.
 - [x] Manual SMS insertion dialog
 - [x] Public S3 release notifications with public GitHub Releases fallback
 - [x] Blocking update-check dialog from the Control Panel and tray menu with progress, cancellation, download-only, and self-update actions
-- [x] Exact size and SHA-256 verification before elevated installer launch
+- [x] Signed manifest verification (pinned key) plus exact size and SHA-256 verification before elevated installer launch
+- [x] Automatic Updates window (status, check, update now, snooze) for the Updater service
+- [x] One stopped-service notification per transition to Stopped
 - [x] Installer service-state restoration and tray relaunch after self-update
 - [x] About dialog available from the main window and tray icon
 - [x] Installer Start Menu and all-users Startup integration
-- [x] Eleven tray, source-fallback, and verified-download tests
+- [x] Tray, source-fallback, verified-download, and updater tests (164 in `tests/Tray`)
 
 ## Known Gaps
 
@@ -30,9 +32,9 @@ prototype plan.
 - [ ] Validate all editor fields before saving
 - [ ] Ensure Agent central endpoint edits are saved to the shared `appsettings.json` machine config
 - [ ] Insert the Amount field from the manual notification dialog
-- [ ] Distinguish intentional service stops from unexpected failures
+- [ ] Distinguish intentional service stops from unexpected failures (the notification always says "stopped unexpectedly")
 - [ ] Report detailed Servy and `sc.exe` completion errors in the UI
-- [ ] Test MQTT-disabled behavior or add a supported HTTP-only mode
+- [ ] Add a test for MQTT-disabled (HTTP-only) operation, which the Agent loop already supports
 - [ ] Add Control Panel, enrollment, settings, About, and log-viewer tests
 - [ ] Verify the framework installer checks the Windows Desktop Runtime
 
