@@ -11,5 +11,6 @@
     <Project Path="src/Shared/FeeSyncer.Shared.csproj" />
     <Project Path="src/Tray/FeeSyncer.Tray.csproj" />
     <Project Path="src/Console/FeeSyncer.Console.csproj" />
+    <Project Path="src/TrayLauncher/FeeSyncer.TrayLauncher.csproj" />
   </Folder>
 </Solution>

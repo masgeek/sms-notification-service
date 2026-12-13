@@ -18,6 +18,7 @@ internal sealed class TrayIcon : IDisposable
     private readonly UpdateChecker _updater;
     private readonly TaskbarIcon _icon;
     private readonly DispatcherTimer _statusTimer;
+    private readonly TrayUpdateWatcher _trayUpdates = new();
     private ServiceControllerStatus _lastNotifiedStatus = (ServiceControllerStatus)(-1);
 
     private ControlPanel? _controlPanel;
@@ -315,6 +316,7 @@ internal sealed class TrayIcon : IDisposable
         AppLogger.Info("Tray", "Disposing TrayIcon");
         _monitor.Dispose();
         _updater.Dispose();
+        _trayUpdates.Dispose();
         _icon.Dispose();
         _statusTimer.Stop();
     }
