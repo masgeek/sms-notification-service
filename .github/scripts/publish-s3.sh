@@ -28,6 +28,11 @@ FILES=(
   "FeeSyncer-Updater-Setup-${VERSION}.exe"
 )
 
+# Optional deltas (built by the release workflow when a previous payload exists).
+for delta in "$DIR"/FeeSyncer-Delta-*-to-"${VERSION}".zip "$DIR"/FeeSyncer-Framework-Delta-*-to-"${VERSION}".zip; do
+  [ -f "$delta" ] && FILES+=("$(basename "$delta")")
+done
+
 for name in "${FILES[@]}"; do
   src="$DIR/$name"
   if [ ! -f "$src" ]; then

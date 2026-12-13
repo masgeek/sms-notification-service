@@ -61,8 +61,21 @@ jobs:
             --pattern "FeeSyncer-Framework-Setup-*.exe" \
             --pattern "FeeSyncer-Updater-Setup-*.exe" \
             --pattern "FeeSyncer-Payload-*.zip" \
-            --pattern "FeeSyncer-Framework-Payload-*.zip"
+            --pattern "FeeSyncer-Framework-Payload-*.zip" \
+            --pattern "FeeSyncer-Delta-*.zip" \
+            --pattern "FeeSyncer-Framework-Delta-*.zip"
           ls -la artifacts
+
+      - name: Read release notes
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ inputs.tag }}
+        run: |
+          set -euo pipefail
+          body=$(gh release view "$TAG" --repo "$GITHUB_REPOSITORY" --json body -q .body)
+          # Random delimiter: the release body is untrusted text and must not be able to end the variable early.
+          delim="NOTES_$(openssl rand -hex 12)"
+          { echo "RELEASE_NOTES<<${delim}"; printf '%s\n' "$body"; echo "${delim}"; } >> "$GITHUB_ENV"
 
       - name: Publish public S3 update channel
         env:

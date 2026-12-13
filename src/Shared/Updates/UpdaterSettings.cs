@@ -29,6 +29,15 @@ public sealed class UpdaterSettings
     public int ImmediateMaxWaitMinutes { get; set; } = 30;
     public int CheckIntervalMinutes { get; set; } = 360;
     public int HealthCheckMinutes { get; set; } = 5;
+    /// <summary>Folder (local, USB or UNC share) holding latest.json, latest.json.sig and payload zips; used before the internet.</summary>
+    public string? LocalSourcePath { get; set; }
+
+    /// <summary>Folder this machine copies each verified manifest and payload into, so other machines can use it as their LocalSourcePath.</summary>
+    public string? MirrorPublishPath { get; set; }
+
+    /// <summary>Optional https endpoint that receives a JSON POST when an update rolls back, is quarantined or checks keep failing.</summary>
+    public string? AlertWebhookUrl { get; set; }
+
     public string? PinnedVersion { get; set; }
     public string? MaxVersion { get; set; }
 

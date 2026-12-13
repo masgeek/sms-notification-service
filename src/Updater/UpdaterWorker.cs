@@ -10,11 +10,17 @@ internal sealed class UpdaterWorker(
     UpdaterControlState control,
     UpdaterStatusHolder status,
     InstallInfo install,
+    UpdateAlerter alerter,
     string settingsPath,
     ILogger<UpdaterWorker> logger) : BackgroundService
 {
     private const int MaxApplyFailures = 3;
+    private const int CheckFailuresBeforeAlert = 4;
     private static readonly TimeSpan FailureRetry = TimeSpan.FromMinutes(30);
+
+    private int _checkFailures;
+    private string? _lastAlert;
+    private UpdateAlert? _lastAlertRecord;
 
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
@@ -38,7 +44,12 @@ internal sealed class UpdaterWorker(
 
         var recovered = await orchestrator.RecoverAsync(health, ct);
         if (recovered is not null)
+        {
+            if (recovered.Outcome is ApplyOutcome.RolledBack or ApplyOutcome.Failed)
+                await AlertAsync("rollback", layout.CurrentVersion() ?? "unknown", recovered.Message, ct);
+
             Report("idle", recovered.Message);
+        }
 
         if (install.LayoutVersion != InstallInfo.SupportedLayoutVersion || layout.CurrentVersion() is null)
         {
@@ -101,6 +112,9 @@ internal sealed class UpdaterWorker(
                         result = new ApplyResult(ApplyOutcome.Failed, $"Apply failed unexpectedly: {ex.Message}");
                     }
 
+                    if (result.Outcome == ApplyOutcome.RolledBack)
+                        await AlertAsync("rollback", pending!.Version, result.Message, ct);
+
                     lastBusy = result.Outcome == ApplyOutcome.Deferred;
                     logger.LogInformation("[Updater] Apply {Outcome}: {Message}", result.Outcome, result.Message);
                     Report(lastBusy ? "waiting" : "idle", result.Message);
@@ -121,6 +135,7 @@ internal sealed class UpdaterWorker(
                             logger.LogError("[Updater] Giving up on {Version} after {Count} failed attempts", pending.Version, MaxApplyFailures);
                             state.Quarantine(pending.Version);
                             state.ClearPending();
+                            await AlertAsync("quarantined", pending.Version, $"Skipped after {MaxApplyFailures} failed attempts: {result.Message}", ct);
                             Report("idle", $"{pending.Version} was skipped after repeated failures.");
                         }
                         else
@@ -162,12 +177,34 @@ internal sealed class UpdaterWorker(
             var result = await engine.CheckAndStageAsync(settings, identity, ct);
             logger.LogInformation("[Updater] Check {Outcome}: {Message}", result.Outcome, result.Message);
             Report("idle", result.Message);
+            await TrackCheckAsync(result.Outcome == StageOutcome.Failed, result.Message, ct);
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
             logger.LogError(ex, "[Updater] Update check failed");
             Report("idle", "Update check failed; will retry.");
+            await TrackCheckAsync(true, ex.Message, ct);
         }
+    }
+
+    // One alert per streak: after several failed checks in a row (about a day at the default interval), then again only after a success.
+    private async Task TrackCheckAsync(bool failed, string message, CancellationToken ct)
+    {
+        if (!failed)
+        {
+            _checkFailures = 0;
+            return;
+        }
+
+        if (++_checkFailures == CheckFailuresBeforeAlert)
+            await AlertAsync("check-failing", layout.CurrentVersion() ?? "unknown", $"{CheckFailuresBeforeAlert} update checks in a row failed. Last error: {message}", ct);
+    }
+
+    private async Task AlertAsync(string kind, string version, string message, CancellationToken ct)
+    {
+        var alert = await alerter.RaiseAsync(kind, version, message, ct);
+        _lastAlertRecord = alert;
+        _lastAlert = $"{alert.At.ToLocalTime():yyyy-MM-dd HH:mm} {kind} {version}: {message}";
     }
 
     private void Report(string stateName, string message)
@@ -178,7 +215,13 @@ internal sealed class UpdaterWorker(
             state.LoadPending()?.Version,
             message,
             DateTimeOffset.UtcNow,
-            control.SnoozedUntil);
+            control.SnoozedUntil,
+            state.LoadPending()?.Notes,
+            _lastAlert,
+            VersionHelper.GetCurrentVersion(),
+            _lastAlertRecord?.Kind,
+            _lastAlertRecord?.Version,
+            _lastAlertRecord?.At);
         status.Current = snapshot;
         try { state.WriteStatus(snapshot); }
         catch (IOException ex) { logger.LogWarning("[Updater] Could not write status.json: {Message}", ex.Message); }

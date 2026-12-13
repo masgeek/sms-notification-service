@@ -29,6 +29,8 @@ public sealed record UpdaterIdentity(
 public sealed class UpdaterEngine
 {
     private const long MaxPayloadBytes = 1L * 1024 * 1024 * 1024;
+    private const int MaxManifestBytes = 1024 * 1024;
+    private const int MaxSignatureBytes = 4096;
 
     private readonly HttpClient _http;
     private readonly ManifestSignatureVerifier _verifier;
@@ -61,13 +63,30 @@ public sealed class UpdaterEngine
         if (_verifier.KeyCount == 0)
             return new StageResult(StageOutcome.Skipped, "No update signing key is pinned in this build; silent updates are disabled.");
 
-        SignedUpdateManifest? manifest = null;
+        FetchedManifest? fetched = null;
         Exception? lastError = null;
+
+        // A LAN or USB folder is only a source of bytes: its manifest still has to verify against the pinned keys.
+        if (!string.IsNullOrWhiteSpace(settings.LocalSourcePath))
+        {
+            try
+            {
+                fetched = LoadLocalManifest(settings.LocalSourcePath);
+            }
+            catch (Exception ex) when (ex is IOException or InvalidDataException or UnauthorizedAccessException)
+            {
+                AppLogger.Warn("Updater", $"Local update source ignored: {ex.Message}");
+            }
+        }
+
         foreach (var url in _manifestUrls)
         {
             try
             {
-                manifest = await FetchVerifiedManifestAsync(url, ct).ConfigureAwait(false);
+                var remote = await FetchVerifiedManifestAsync(url, ct).ConfigureAwait(false);
+                if (fetched is null || remote.Manifest.Sequence >= fetched.Manifest.Sequence)
+                    fetched = remote;
+
                 break;
             }
             catch (Exception ex) when (ex is HttpRequestException or InvalidDataException or InvalidOperationException)
@@ -77,8 +96,10 @@ public sealed class UpdaterEngine
             }
         }
 
-        if (manifest is null)
+        if (fetched is null)
             return new StageResult(StageOutcome.Failed, $"No valid manifest: {lastError?.Message}");
+
+        var manifest = fetched.Manifest;
 
         var context = new UpdateContext(
             identity.InstalledVersion,
@@ -140,16 +161,29 @@ public sealed class UpdaterEngine
         if ((flavorPayload ?? release.Payload) is not { } payload)
             return new StageResult(StageOutcome.Skipped, $"{version} has no payload; only the installer is published.");
 
+        var mirrorTarget = string.IsNullOrWhiteSpace(settings.MirrorPublishPath) ? null : settings.MirrorPublishPath;
         try
         {
-            var zip = await DownloadPayloadAsync(payload, version, ct).ConfigureAwait(false);
-            try
+            // Cheapest first: a payload already on the LAN or USB folder, then a small delta, then the full download.
+            // A machine that seeds a mirror needs the full zip, so it skips the delta.
+            var zip = await TryLocalPayloadAsync(settings.LocalSourcePath, payload, version, ct).ConfigureAwait(false);
+            var stagedByDelta = false;
+            if (zip is null && mirrorTarget is null)
+                stagedByDelta = await TryStageDeltaAsync(release, payload, identity, version, ct).ConfigureAwait(false);
+
+            if (!stagedByDelta)
             {
-                _layout.Stage(version, zip);
-            }
-            finally
-            {
-                TryDelete(zip);
+                zip ??= await DownloadArtifactAsync(payload.Url, payload.Size, payload.Sha256, version, $"payload-{version}.zip", ct).ConfigureAwait(false);
+                try
+                {
+                    _layout.Stage(version, zip);
+                    if (mirrorTarget is not null)
+                        PublishToMirror(mirrorTarget, fetched, payload, version, zip);
+                }
+                finally
+                {
+                    TryDelete(zip);
+                }
             }
         }
         catch (Exception ex) when (ex is HttpRequestException or InvalidDataException or InvalidOperationException or IOException)
@@ -157,19 +191,187 @@ public sealed class UpdaterEngine
             return new StageResult(StageOutcome.Failed, $"Could not stage {version}: {ex.Message}");
         }
 
-        pending = new PendingUpdate(version, identity.InstalledVersion, _now(), release.Urgent);
+        pending = new PendingUpdate(version, identity.InstalledVersion, _now(), release.Urgent, TrimNotes(release.Notes));
         _state.SavePending(pending);
         return new StageResult(StageOutcome.Staged, $"Staged {version}.", pending);
     }
 
-    private async Task<SignedUpdateManifest> FetchVerifiedManifestAsync(string url, CancellationToken ct)
+    private sealed record FetchedManifest(SignedUpdateManifest Manifest, byte[] Bytes, byte[] Signature);
+
+    private async Task<FetchedManifest> FetchVerifiedManifestAsync(string url, CancellationToken ct)
     {
-        var manifestBytes = await GetBytesAsync(url, 1024 * 1024, ct).ConfigureAwait(false);
-        var signature = await GetBytesAsync(url + ".sig", 4096, ct).ConfigureAwait(false);
+        var manifestBytes = await GetBytesAsync(url, MaxManifestBytes, ct).ConfigureAwait(false);
+        var signature = await GetBytesAsync(url + ".sig", MaxSignatureBytes, ct).ConfigureAwait(false);
+        return VerifyAndParse(manifestBytes, signature);
+    }
+
+    private FetchedManifest VerifyAndParse(byte[] manifestBytes, byte[] signature)
+    {
         if (!_verifier.Verify(manifestBytes, signature))
             throw new InvalidDataException("The manifest signature is invalid.");
 
-        return SignedUpdateManifestParser.Parse(manifestBytes);
+        return new FetchedManifest(SignedUpdateManifestParser.Parse(manifestBytes), manifestBytes, signature);
+    }
+
+    private FetchedManifest? LoadLocalManifest(string root)
+    {
+        var manifestPath = Path.Combine(root, "latest.json");
+        var signaturePath = manifestPath + ".sig";
+        if (!File.Exists(manifestPath) || !File.Exists(signaturePath))
+            return null;
+
+        if (new FileInfo(manifestPath).Length > MaxManifestBytes || new FileInfo(signaturePath).Length > MaxSignatureBytes)
+            throw new InvalidDataException("The local manifest is too large.");
+
+        return VerifyAndParse(File.ReadAllBytes(manifestPath), File.ReadAllBytes(signaturePath));
+    }
+
+    private static string? TrimNotes(string? notes)
+    {
+        if (string.IsNullOrWhiteSpace(notes))
+            return null;
+
+        var trimmed = notes.Trim();
+        return trimmed.Length <= ChannelRelease.MaxNotesLength ? trimmed : trimmed[..ChannelRelease.MaxNotesLength];
+    }
+
+    private async Task<string?> TryLocalPayloadAsync(string? root, ManifestArtifact payload, string version, CancellationToken ct)
+    {
+        if (string.IsNullOrWhiteSpace(root) || !Uri.TryCreate(payload.Url, UriKind.Absolute, out var uri))
+            return null;
+
+        // Only the file name is taken from the signed URL; the signed size and hash decide whether the file is accepted.
+        var name = Path.GetFileName(uri.AbsolutePath);
+        if (string.IsNullOrEmpty(name) || name.Contains("..", StringComparison.Ordinal))
+            return null;
+
+        foreach (var candidate in new[] { Path.Combine(root, version, name), Path.Combine(root, name) })
+        {
+            if (!File.Exists(candidate))
+                continue;
+
+            Directory.CreateDirectory(_paths.DownloadsDir);
+            var copy = Path.Combine(_paths.DownloadsDir, $"payload-{version}.zip");
+            try
+            {
+                File.Copy(candidate, copy, overwrite: true);
+                await VerifyFileAsync(copy, payload.Size, ParseHash(payload.Sha256), "local payload", ct).ConfigureAwait(false);
+                AppLogger.Info("Updater", $"Using {version} payload from the local source.");
+                return copy;
+            }
+            catch (Exception ex) when (ex is IOException or InvalidDataException or InvalidOperationException)
+            {
+                AppLogger.Warn("Updater", $"Local payload {candidate} rejected: {ex.Message}");
+                TryDelete(copy);
+            }
+        }
+
+        return null;
+    }
+
+    private async Task<bool> TryStageDeltaAsync(ChannelRelease release, ManifestArtifact full, UpdaterIdentity identity, string version, CancellationToken ct)
+    {
+        var deltas = identity.Flavor == UpdateInstallerFlavor.Framework ? release.Deltas?.Framework : release.Deltas?.SelfContained;
+        var delta = deltas?.FirstOrDefault(d => string.Equals(d.From, identity.InstalledVersion, StringComparison.OrdinalIgnoreCase));
+        if (delta is null || !_layout.IsStaged(identity.InstalledVersion))
+            return false;
+
+        // A delta that is nearly as large as the full payload is not worth the extra moving parts.
+        if (full.Size is { } fullSize && delta.Size is { } deltaSize && deltaSize >= fullSize * 8 / 10)
+            return false;
+
+        string? zip = null;
+        try
+        {
+            zip = await DownloadArtifactAsync(delta.Url, delta.Size, delta.Sha256, version, $"delta-{identity.InstalledVersion}-to-{version}.zip", ct).ConfigureAwait(false);
+            _layout.StageDelta(version, identity.InstalledVersion, zip);
+            AppLogger.Info("Updater", $"Staged {version} from a {delta.Size / 1024 / 1024} MB delta against {identity.InstalledVersion}.");
+            return true;
+        }
+        catch (Exception ex) when (ex is HttpRequestException or InvalidDataException or InvalidOperationException or IOException)
+        {
+            AppLogger.Warn("Updater", $"Delta for {version} failed ({ex.Message}); using the full payload.");
+            return false;
+        }
+        finally
+        {
+            if (zip is not null)
+                TryDelete(zip);
+        }
+    }
+
+    // Copies a verified payload and manifest to a share so other machines can update from the LAN.
+    private void PublishToMirror(string root, FetchedManifest fetched, ManifestArtifact payload, string version, string zipPath)
+    {
+        try
+        {
+            var name = Uri.TryCreate(payload.Url, UriKind.Absolute, out var uri) ? Path.GetFileName(uri.AbsolutePath) : $"payload-{version}.zip";
+            var versionDir = Path.Combine(root, version);
+            Directory.CreateDirectory(versionDir);
+            var destination = Path.Combine(versionDir, name);
+            if (!File.Exists(destination) || new FileInfo(destination).Length != new FileInfo(zipPath).Length)
+            {
+                var temp = destination + ".tmp";
+                File.Copy(zipPath, temp, overwrite: true);
+                File.Move(temp, destination, overwrite: true);
+            }
+
+            // Never replace a newer manifest on the share with an older one.
+            var manifestPath = Path.Combine(root, "latest.json");
+            if (File.Exists(manifestPath))
+            {
+                try
+                {
+                    if (SignedUpdateManifestParser.Parse(File.ReadAllBytes(manifestPath)).Sequence >= fetched.Manifest.Sequence)
+                        return;
+                }
+                catch (InvalidDataException)
+                {
+                    // An unreadable manifest on the share is simply replaced.
+                }
+            }
+
+            var manifestTemp = manifestPath + ".tmp";
+            var signatureTemp = manifestPath + ".sig.tmp";
+            File.WriteAllBytes(manifestTemp, fetched.Bytes);
+            File.WriteAllBytes(signatureTemp, fetched.Signature);
+            File.Move(signatureTemp, manifestPath + ".sig", overwrite: true);
+            File.Move(manifestTemp, manifestPath, overwrite: true);
+            AppLogger.Info("Updater", $"Published {version} to the mirror folder.");
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            AppLogger.Warn("Updater", $"Could not publish to the mirror folder: {ex.Message}");
+        }
+    }
+
+    private static byte[] ParseHash(string? sha256)
+    {
+        try
+        {
+            var hash = Convert.FromHexString(sha256 ?? string.Empty);
+            if (hash.Length == 32)
+                return hash;
+        }
+        catch (FormatException)
+        {
+        }
+
+        throw new InvalidOperationException("The artifact has no valid SHA-256.");
+    }
+
+    private static async Task VerifyFileAsync(string path, long? expectedSize, byte[] expectedHash, string label, CancellationToken ct)
+    {
+        if (expectedSize is null or <= 0 or > MaxPayloadBytes)
+            throw new InvalidOperationException($"The {label} has no valid size.");
+
+        if (new FileInfo(path).Length != expectedSize)
+            throw new InvalidDataException($"The {label} size does not match the signed size.");
+
+        await using var verify = File.OpenRead(path);
+        var actual = await SHA256.HashDataAsync(verify, ct).ConfigureAwait(false);
+        if (!CryptographicOperations.FixedTimeEquals(actual, expectedHash))
+            throw new InvalidDataException($"The {label} SHA-256 does not match the signed value.");
     }
 
     private async Task<byte[]> GetBytesAsync(string url, int maxBytes, CancellationToken ct)
@@ -197,28 +399,18 @@ public sealed class UpdaterEngine
         return buffer.ToArray();
     }
 
-    private async Task<string> DownloadPayloadAsync(ManifestArtifact payload, string version, CancellationToken ct)
+    private async Task<string> DownloadArtifactAsync(string? url, long? size, string? sha256, string version, string fileName, CancellationToken ct)
     {
-        if (!Uri.TryCreate(payload.Url, UriKind.Absolute, out var uri) || !TrustedUpdateSource.IsTrustedPayload(uri, version))
+        if (!Uri.TryCreate(url, UriKind.Absolute, out var uri) || !TrustedUpdateSource.IsTrustedPayload(uri, version))
             throw new InvalidOperationException("The payload URL is not from a trusted update source.");
 
-        if (payload.Size is null or <= 0 or > MaxPayloadBytes)
+        if (size is null or <= 0 or > MaxPayloadBytes)
             throw new InvalidOperationException("The payload has no valid size.");
 
-        byte[] expectedHash;
-        try
-        {
-            expectedHash = Convert.FromHexString(payload.Sha256 ?? string.Empty);
-            if (expectedHash.Length != 32)
-                throw new FormatException();
-        }
-        catch (FormatException)
-        {
-            throw new InvalidOperationException("The payload has no valid SHA-256.");
-        }
+        var expectedHash = ParseHash(sha256);
 
         Directory.CreateDirectory(_paths.DownloadsDir);
-        var destination = Path.Combine(_paths.DownloadsDir, $"payload-{version}.zip");
+        var destination = Path.Combine(_paths.DownloadsDir, fileName);
         try
         {
             using var request = new HttpRequestMessage(HttpMethod.Get, uri);
@@ -235,21 +427,17 @@ public sealed class UpdaterEngine
                 while ((read = await source.ReadAsync(buffer, ct).ConfigureAwait(false)) > 0)
                 {
                     total += read;
-                    if (total > payload.Size)
+                    if (total > size)
                         throw new InvalidDataException("The payload is larger than the signed size.");
 
                     await file.WriteAsync(buffer.AsMemory(0, read), ct).ConfigureAwait(false);
                 }
 
-                if (total != payload.Size)
+                if (total != size)
                     throw new InvalidDataException("The payload size does not match the signed size.");
             }
 
-            await using var verify = File.OpenRead(destination);
-            var actual = await SHA256.HashDataAsync(verify, ct).ConfigureAwait(false);
-            if (!CryptographicOperations.FixedTimeEquals(actual, expectedHash))
-                throw new InvalidDataException("The payload SHA-256 does not match the signed value.");
-
+            await VerifyFileAsync(destination, size, expectedHash, "payload", ct).ConfigureAwait(false);
             return destination;
         }
         catch

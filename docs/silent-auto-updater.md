@@ -60,6 +60,9 @@ It registers the `FeeSyncer.Updater` service (Servy, `sc.exe` fallback) and crea
   "immediateMaxWaitMinutes": 30,
   "checkIntervalMinutes": 360,
   "healthCheckMinutes": 5,
+  "localSourcePath": null,
+  "mirrorPublishPath": null,
+  "alertWebhookUrl": null,
   "pinnedVersion": null,
   "maxVersion": null
 }
@@ -68,6 +71,33 @@ It registers the `FeeSyncer.Updater` service (Servy, `sc.exe` fallback) and crea
 - `InWindow`: apply in the maintenance window only.
 - `AtRestart`: apply when the Updater next starts (a reboot or service restart), or after `maxPendingDays` inside the window.
 - A machine is never rebooted.
+
+## Smaller downloads, shared updates, alerts and release notes
+
+### Delta updates
+Each release also publishes `FeeSyncer[-Framework]-Delta-<from>-to-<to>.zip` against the previous release, built by `.github/scripts/build-delta.ps1`. It carries only the new or changed files plus `delta.json`, which lists every file of the new version with its SHA-256.
+- A machine on exactly `<from>` downloads the delta, copies its installed version folder, overlays the changed files, checks every listed hash and removes anything not listed. The result is the same as the full payload.
+- A machine on any other version, a delta that is not much smaller than the full payload (under 20% saving), or any failure (hash, size, version pair, missing base) falls back to the full payload automatically.
+- If the previous release has no payload zip, or the delta step fails, the release simply has no delta.
+
+### Updating without the internet (LAN or USB)
+- **`localSourcePath`**: a folder (local, USB or UNC share such as `\\school-server\FeeSyncerUpdates`) holding `latest.json`, `latest.json.sig` and `<version>\<payload zip>`. The Updater reads it before the internet. Its manifest must still verify against the pinned signing key, and the payload must match the signed size and SHA-256, so a tampered or stale share cannot install anything. A manifest on the share that has expired or has a lower `sequence` is refused like any other.
+- **`mirrorPublishPath`**: after this machine downloads and verifies a payload, it copies the manifest, signature and payload into this folder (never replacing a newer manifest). Set it on one machine with internet; point the others' `localSourcePath` at the same share. A machine that seeds a mirror skips deltas so it always has the full payload to share.
+- For a USB drive: seed a mirror folder on a connected machine, copy the folder to the drive, and set `localSourcePath` on the offline machine.
+- The manifest is only valid for 30 days after release, so a mirror needs refreshing at least that often.
+
+### Alerts
+The Updater records a problem in `Updates\alerts.jsonl` (last 200) and in the log (`[Alert]`, which also reaches the Windows Event Log), and shows it in the Tray window under "Last problem". Alerts are raised for:
+- `rollback`: an update failed its health check and was rolled back;
+- `quarantined`: a version was skipped after 3 failed apply attempts;
+- `check-failing`: 4 update checks in a row failed (about a day at the default interval); raised once per streak.
+
+The Agent also relays the Updater's status, including the last alert, to the central gateway in its heartbeat using its own credentials (see "Updater status in the heartbeat" in `docs/school-integration.md`), so a machine's version and last problem are visible centrally without extra configuration.
+
+Set `alertWebhookUrl` to an **https** URL to also receive each alert as a JSON POST: `{"text": "...", "machine", "kind", "version", "message", "at"}`. The `text` field makes it work with Slack-style incoming webhooks. Plain `http` URLs are ignored, and a failing webhook never blocks updates.
+
+### Release notes
+The release changelog (first 4000 characters) is published in the signed manifest. While an update is waiting, the Tray window shows it under "What's new". The existing Pause 1 hour / 24 hours buttons postpone the apply.
 
 ## Safety behaviour
 - Manifest and installer/payload hashes are verified; the manifest signature is mandatory for the Updater.
