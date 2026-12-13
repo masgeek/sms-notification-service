@@ -48,6 +48,14 @@ FRAMEWORK=$(artifact_json "$(find_one "FeeSyncer-Framework-Setup-${VERSION}.exe"
 PAYLOAD_SELF=$(artifact_json "$(find_one "FeeSyncer-Payload-${VERSION}.zip")")
 PAYLOAD_FRAMEWORK=$(artifact_json "$(find_one "FeeSyncer-Framework-Payload-${VERSION}.zip")")
 UPDATER=$(artifact_json "$(find_one "FeeSyncer-Updater-Setup-${VERSION}.exe")")
+# Optional Tray-only payloads (the Tray updates on its own track, without a service restart).
+tray_artifact() {
+  local file
+  file=$(find "$DIR" -maxdepth 1 -name "$1" -print -quit)
+  if [ -n "$file" ]; then artifact_json "$file"; else echo null; fi
+}
+TRAY_SELF=$(tray_artifact "FeeSyncer-Tray-Payload-${VERSION}.zip")
+TRAY_FRAMEWORK=$(tray_artifact "FeeSyncer-Framework-Tray-Payload-${VERSION}.zip")
 DELTAS_SELF=$(delta_array "FeeSyncer-Delta")
 DELTAS_FRAMEWORK=$(delta_array "FeeSyncer-Framework-Delta")
 
@@ -63,6 +71,8 @@ jq -n \
   --argjson payloadSelf "$PAYLOAD_SELF" \
   --argjson payloadFramework "$PAYLOAD_FRAMEWORK" \
   --argjson updater "$UPDATER" \
+  --argjson traySelf "$TRAY_SELF" \
+  --argjson trayFramework "$TRAY_FRAMEWORK" \
   --argjson deltasSelf "$DELTAS_SELF" \
   --argjson deltasFramework "$DELTAS_FRAMEWORK" \
   --arg notes "$NOTES" \
@@ -73,6 +83,10 @@ jq -n \
     payloads: { selfContained: $payloadSelf, framework: $payloadFramework },
     updater: ($updater + { version: $version })
   }
+  + (if $traySelf != null or $trayFramework != null
+     then { trayPayloads: ((if $traySelf != null then { selfContained: ($traySelf + { version: $version }) } else {} end)
+                           + (if $trayFramework != null then { framework: ($trayFramework + { version: $version }) } else {} end)) }
+     else {} end)
   + (if ($deltasSelf | length) + ($deltasFramework | length) > 0
      then { deltas: ((if ($deltasSelf | length) > 0 then { selfContained: $deltasSelf } else {} end)
                      + (if ($deltasFramework | length) > 0 then { framework: $deltasFramework } else {} end)) }

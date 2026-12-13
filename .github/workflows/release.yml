@@ -236,6 +236,17 @@ jobs:
           make_payload "" "FeeSyncer-Payload-${VERSION}.zip"
           make_payload "-framework" "FeeSyncer-Framework-Payload-${VERSION}.zip"
 
+          # Tray-only payloads: the Tray updates independently of the services (no restart, no maintenance window).
+          make_tray_payload() {
+            rm -rf payload && mkdir payload
+            cp -r "build/tray$1/." payload/
+            find payload -name appsettings.Development.json -delete
+            (cd payload && 7z a -tzip "../$2" "./*")
+            rm -rf payload
+          }
+          make_tray_payload "" "FeeSyncer-Tray-Payload-${VERSION}.zip"
+          make_tray_payload "-framework" "FeeSyncer-Framework-Tray-Payload-${VERSION}.zip"
+
       # Optional: file-level deltas against the previous release, so clients download only the changed files.
       # Any failure here just means no delta is published; the full payload is always there as the fallback.
       - name: Build delta payloads
@@ -398,6 +409,8 @@ jobs:
             artifacts/FeeSyncer-Updater-Setup-*.exe
             artifacts/FeeSyncer-Payload-*.zip
             artifacts/FeeSyncer-Framework-Payload-*.zip
+            artifacts/FeeSyncer-Tray-Payload-*.zip
+            artifacts/FeeSyncer-Framework-Tray-Payload-*.zip
             artifacts/FeeSyncer-Delta-*.zip
             artifacts/FeeSyncer-Framework-Delta-*.zip
             artifacts/latest.json*
