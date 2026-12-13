@@ -12,6 +12,7 @@ internal sealed class SchoolIntegrationWorker(
     AgentWakeSignal wakeSignal,
     AgentMqttEventQueue mqttEvents,
     BusyTracker busy,
+    IUpdaterStatusSource updaterStatus,
     IOptions<AgentOptions> options,
     ILogger<SchoolIntegrationWorker> logger) : BackgroundService
 {
@@ -44,7 +45,10 @@ internal sealed class SchoolIntegrationWorker(
                         var heartbeat = await gateway.HeartbeatAsync(new AgentHeartbeat(
                             VersionHelper.GetCurrentVersion(),
                             ["students.snapshot.v1", "fees.snapshot.v1", "payments.record.v1"],
-                            [$"{adapter.Id}:{adapter.Version}"]), stoppingToken);
+                            [$"{adapter.Id}:{adapter.Version}"],
+                            options.Value.ReportUpdaterStatus
+                                ? UpdaterReportBuilder.Build(await updaterStatus.GetAsync(stoppingToken))
+                                : null), stoppingToken);
                         workPollSeconds = Math.Clamp(heartbeat.WorkPollSeconds, 1, 300);
                         var maxLongPoll = Math.Max(0, Math.Min(55, options.Value.RequestTimeoutSeconds - 5));
                         longPollSeconds = Math.Clamp(heartbeat.LongPollMaxSeconds, 0, maxLongPoll);

@@ -162,6 +162,26 @@ normally returns `202 uploaded`; this means server materialization was accepted,
 not that tenant activation has completed. Heartbeats advertise all three
 capabilities and provide the polling cadence and maximum long-poll duration.
 
+### Updater status in the heartbeat
+
+The heartbeat body can also carry an optional `updater` object, read from the local FeeSyncer Updater over its status pipe, so the gateway sees which version each school runs and whether updates are healthy. It uses the Agent's existing bearer token and cadence; no new endpoint or credential is involved.
+
+```json
+"updater": {
+  "state": "idle | waiting | applying | disabled | unavailable",
+  "installed_version": "5.0.1",
+  "pending_version": "5.0.2",
+  "updater_version": "5.0.1",
+  "last_result": "5.0.2 is staged.",
+  "reported_at": "2026-06-10T12:00:00Z",
+  "last_alert": { "kind": "rollback | quarantined | check-failing", "version": "5.0.0", "at": "2026-06-10T11:40:00Z" }
+}
+```
+
+- `unavailable` means no Updater answered on the machine; `pending_version` and `last_alert` are omitted when empty; `last_result` is cut at 200 characters.
+- The gateway must accept (or ignore) the extra field. If it answers a heartbeat that carries `updater` with a 4xx validation error, the Agent retries the same heartbeat without it and stops sending the block until it restarts, so this telemetry can never stop work leasing. The log shows one `[Heartbeat]` warning.
+- Set `Agent:ReportUpdaterStatus` to `false` to turn it off. Capabilities are not changed.
+
 Individual page payloads contain only `content_hash` and `records`. The Agent
 reports `expected_record_count` through the progress endpoint and sends the final
 `record_count` in the completion manifest. Structured gateway validation errors

@@ -7,7 +7,8 @@ internal sealed record ApiEnvelope<T>([property: JsonPropertyName("data")] T Dat
 internal sealed record AgentHeartbeat(
     [property: JsonPropertyName("agent_version")] string AgentVersion,
     [property: JsonPropertyName("capabilities")] IReadOnlyList<string> Capabilities,
-    [property: JsonPropertyName("adapter_versions")] IReadOnlyList<string> AdapterVersions);
+    [property: JsonPropertyName("adapter_versions")] IReadOnlyList<string> AdapterVersions,
+    [property: JsonPropertyName("updater"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] UpdaterReport? Updater = null);
 
 internal sealed record AgentHeartbeatResponse(
     [property: JsonPropertyName("accepted")] bool Accepted,

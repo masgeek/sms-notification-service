@@ -60,6 +60,7 @@ public static class SchoolIntegrationServiceCollectionExtensions
             client.Timeout = TimeSpan.FromSeconds(options.RequestTimeoutSeconds);
         }).AddHttpMessageHandler<FeeSyncer.Agent.SchoolIntegration.AgentHttpLoggingHandler>();
 
+        services.AddSingleton<FeeSyncer.Agent.SchoolIntegration.IUpdaterStatusSource, FeeSyncer.Agent.SchoolIntegration.PipeUpdaterStatusSource>();
         services.AddSingleton<FeeSyncer.Agent.SchoolIntegration.IStudentAdapter, FeeSyncer.Agent.SchoolIntegration.SchoolApiStudentAdapter>();
         services.AddHostedService<FeeSyncer.Agent.SchoolIntegration.SchoolIntegrationWorker>();
         services.AddHostedService<FeeSyncer.Agent.SchoolIntegration.FeeProcessorUpdateWorker>();

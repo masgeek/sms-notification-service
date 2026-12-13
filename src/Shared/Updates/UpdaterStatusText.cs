@@ -17,6 +17,12 @@ public static class UpdaterStatusText
     public static string Pending(UpdaterStatus? status) =>
         string.IsNullOrEmpty(status?.PendingVersion) ? "None" : status.PendingVersion;
 
+    public static string Notes(UpdaterStatus? status) =>
+        string.IsNullOrWhiteSpace(status?.PendingNotes) ? string.Empty : status.PendingNotes.Trim();
+
+    public static string Alert(UpdaterStatus? status) =>
+        string.IsNullOrWhiteSpace(status?.LastAlert) ? string.Empty : status.LastAlert;
+
     public static string Snooze(UpdaterStatus? status, DateTimeOffset now) =>
         status?.SnoozedUntil is { } until && until > now
             ? "Paused until " + until.ToLocalTime().ToString("yyyy-MM-dd HH:mm", System.Globalization.CultureInfo.InvariantCulture)

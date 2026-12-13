@@ -5,6 +5,7 @@ using System.Net.Http.Json;
 using System.Security.Cryptography;
 using System.Text.Encodings.Web;
 using System.Text.Json;
+using FeeSyncer.Shared;
 
 namespace FeeSyncer.Agent.SchoolIntegration;
 
@@ -17,6 +18,8 @@ internal sealed class GatewayClient(HttpClient httpClient, Microsoft.Extensions.
         WriteIndented = false,
     };
     private readonly AgentOptions _options = options.Value;
+
+    private int _updaterRejected;
 
     public string? LastRequestId { get; private set; }
 
@@ -44,6 +47,27 @@ internal sealed class GatewayClient(HttpClient httpClient, Microsoft.Extensions.
     }
 
     public async Task<AgentHeartbeatResponse> HeartbeatAsync(AgentHeartbeat heartbeat, CancellationToken cancellationToken)
+    {
+        if (heartbeat.Updater is not null && Volatile.Read(ref _updaterRejected) == 1)
+        {
+            heartbeat = heartbeat with { Updater = null };
+        }
+
+        try
+        {
+            return await SendHeartbeatAsync(heartbeat, cancellationToken);
+        }
+        catch (AgentRequestRejectedException exception) when (heartbeat.Updater is not null)
+        {
+            // A gateway that validates the payload strictly may not know the optional "updater" block yet.
+            // Telemetry must never break the heartbeat, so stop sending it for this process and retry plainly.
+            Interlocked.Exchange(ref _updaterRejected, 1);
+            AppLogger.Warn("Agent", $"[Heartbeat] The gateway rejected the updater status block ({exception.Message}); it will not be sent again until the Agent restarts.");
+            return await SendHeartbeatAsync(heartbeat with { Updater = null }, cancellationToken);
+        }
+    }
+
+    private async Task<AgentHeartbeatResponse> SendHeartbeatAsync(AgentHeartbeat heartbeat, CancellationToken cancellationToken)
     {
         using var response = await httpClient.PostAsJsonAsync(_options.AgentHeartbeatEndpoint, heartbeat, JsonOptions, cancellationToken);
         CaptureRequestId(response);

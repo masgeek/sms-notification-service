@@ -2,7 +2,7 @@ using System.Text.Json;
 
 namespace FeeSyncer.Shared;
 
-public sealed record PendingUpdate(string Version, string From, DateTimeOffset StagedAt, bool Urgent);
+public sealed record PendingUpdate(string Version, string From, DateTimeOffset StagedAt, bool Urgent, string? Notes = null);
 
 public sealed record ApplyRecord(string From, string To, int Attempts, DateTimeOffset StartedAt, string[]? Active = null);
 
@@ -88,4 +88,10 @@ public sealed record UpdaterStatus(
     string? PendingVersion,
     string? LastResult,
     DateTimeOffset UpdatedAt,
-    DateTimeOffset? SnoozedUntil = null);
+    DateTimeOffset? SnoozedUntil = null,
+    string? PendingNotes = null,
+    string? LastAlert = null,
+    string? UpdaterVersion = null,
+    string? LastAlertKind = null,
+    string? LastAlertVersion = null,
+    DateTimeOffset? LastAlertAt = null);

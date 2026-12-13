@@ -31,6 +31,14 @@ public partial class UpdaterWindow : Window
         PendingText.Text = UpdaterStatusText.Pending(status);
         SnoozeText.Text = UpdaterStatusText.Snooze(status, DateTimeOffset.UtcNow);
         ResultText.Text = status?.LastResult ?? string.Empty;
+
+        var notes = UpdaterStatusText.Notes(status);
+        NotesText.Text = notes;
+        NotesPanel.Visibility = notes.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
+
+        var alert = UpdaterStatusText.Alert(status);
+        AlertText.Text = alert;
+        AlertPanel.Visibility = alert.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
     }
 
     private async Task SendAsync(string command)

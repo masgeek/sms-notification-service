@@ -1,5 +1,6 @@
 using System.Diagnostics;
 using System.IO.Compression;
+using System.Text.Json;
 
 namespace FeeSyncer.Shared;
 
@@ -55,6 +56,7 @@ public sealed record UpdaterPaths(string AppRoot, string StateDir)
     public string SequenceFile => Path.Combine(StateDir, "sequence.txt");
     public string StatusFile => Path.Combine(StateDir, "status.json");
     public string RestartIntentFile => Path.Combine(StateDir, "restart-intent");
+    public string AlertsFile => Path.Combine(StateDir, "alerts.jsonl");
 }
 
 /// <summary>Versioned side-by-side layout: <c>versions\&lt;ver&gt;</c> plus a <c>current</c> junction.</summary>
@@ -92,6 +94,103 @@ public sealed class VersionLayout
         try
         {
             ExtractSafely(zipPath, staging);
+            if (Directory.Exists(final))
+                Directory.Delete(final, recursive: true);
+
+            Directory.Move(staging, final);
+        }
+        catch
+        {
+            if (Directory.Exists(staging))
+                Directory.Delete(staging, recursive: true);
+
+            throw;
+        }
+    }
+
+    /// <summary>
+    /// Builds <c>versions\&lt;ver&gt;</c> from an installed base version plus a delta zip. The result must equal the full payload:
+    /// every file listed in <c>delta.json</c> is hash-checked and anything not listed is removed.
+    /// </summary>
+    public void StageDelta(string version, string baseVersion, string zipPath)
+    {
+        EnsureSafeVersion(version);
+        EnsureSafeVersion(baseVersion);
+        var baseDir = _paths.VersionDir(baseVersion);
+        if (!Directory.Exists(baseDir))
+            throw new DirectoryNotFoundException($"Base version {baseVersion} is not installed.");
+
+        var staging = _paths.StagingDir(version);
+        var final = _paths.VersionDir(version);
+        Directory.CreateDirectory(_paths.VersionsDir);
+        if (Directory.Exists(staging))
+            Directory.Delete(staging, recursive: true);
+
+        try
+        {
+            CopyTree(baseDir, staging);
+            using (var archive = ZipFile.OpenRead(zipPath))
+            {
+                var manifestEntry = archive.GetEntry(DeltaManifestName)
+                    ?? throw new InvalidDataException("The delta has no delta.json.");
+                if (manifestEntry.Length > 4 * 1024 * 1024)
+                    throw new InvalidDataException("delta.json is too large.");
+
+                DeltaManifest manifest;
+                using (var stream = manifestEntry.Open())
+                    manifest = JsonSerializer.Deserialize<DeltaManifest>(stream, DeltaJson) ?? throw new InvalidDataException("delta.json is empty.");
+
+                if (!string.Equals(manifest.From, baseVersion, StringComparison.OrdinalIgnoreCase) ||
+                    !string.Equals(manifest.To, version, StringComparison.OrdinalIgnoreCase))
+                {
+                    throw new InvalidDataException("The delta is for a different version pair.");
+                }
+
+                var files = manifest.Files ?? throw new InvalidDataException("delta.json lists no files.");
+                var wanted = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+                foreach (var file in files)
+                    wanted.Add(RelativeKey(file.Path));
+
+                foreach (var entry in archive.Entries)
+                {
+                    if (!entry.FullName.StartsWith(DeltaFilesPrefix, StringComparison.Ordinal) || entry.Name.Length == 0)
+                        continue;
+
+                    var relative = RelativeKey(entry.FullName[DeltaFilesPrefix.Length..]);
+                    if (!wanted.Contains(relative))
+                        throw new InvalidDataException($"The delta carries an unlisted file: {relative}");
+
+                    var path = ResolveInside(staging, relative);
+                    Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+                    entry.ExtractToFile(path, overwrite: true);
+                }
+
+                foreach (var file in files)
+                {
+                    var path = ResolveInside(staging, RelativeKey(file.Path));
+                    if (!File.Exists(path))
+                        throw new InvalidDataException($"The delta result is missing {file.Path}.");
+
+                    if (new FileInfo(path).Length != file.Size)
+                        throw new InvalidDataException($"{file.Path} has the wrong size after applying the delta.");
+
+                    using var stream = File.OpenRead(path);
+                    var actual = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(stream));
+                    if (!string.Equals(actual, file.Sha256, StringComparison.OrdinalIgnoreCase))
+                        throw new InvalidDataException($"{file.Path} does not match its signed hash after applying the delta.");
+                }
+
+                var stagingRoot = Path.GetFullPath(staging) + Path.DirectorySeparatorChar;
+                foreach (var path in Directory.EnumerateFiles(staging, "*", SearchOption.AllDirectories))
+                {
+                    var relative = Path.GetRelativePath(staging, path).Replace('\\', '/');
+                    if (!wanted.Contains(relative))
+                        File.Delete(path);
+                }
+
+                DeleteEmptyDirectories(staging);
+            }
+
             if (Directory.Exists(final))
                 Directory.Delete(final, recursive: true);
 
@@ -145,6 +244,63 @@ public sealed class VersionLayout
                 try { Directory.Delete(directory, recursive: true); }
                 catch (IOException ex) { AppLogger.Warn("Updater", $"Could not remove old version {name}: {ex.Message}"); }
             }
+        }
+    }
+
+    private const string DeltaManifestName = "delta.json";
+    private const string DeltaFilesPrefix = "files/";
+    private static readonly JsonSerializerOptions DeltaJson = new(JsonSerializerDefaults.Web);
+
+    private sealed class DeltaManifest
+    {
+        public string? From { get; set; }
+        public string? To { get; set; }
+        public List<DeltaFile>? Files { get; set; }
+    }
+
+    private sealed class DeltaFile
+    {
+        public string Path { get; set; } = string.Empty;
+        public string Sha256 { get; set; } = string.Empty;
+        public long Size { get; set; }
+    }
+
+    // Normalises a delta path and rejects anything that is not a plain relative path.
+    private static string RelativeKey(string path)
+    {
+        var normalized = path.Replace('\\', '/').TrimStart('/');
+        if (normalized.Length == 0 || normalized.Contains("..", StringComparison.Ordinal) || Path.IsPathRooted(normalized) || normalized.Contains(':'))
+            throw new InvalidDataException($"Unsafe path in the delta: {path}");
+
+        return normalized;
+    }
+
+    private static string ResolveInside(string root, string relative)
+    {
+        var rootFull = Path.GetFullPath(root) + Path.DirectorySeparatorChar;
+        var full = Path.GetFullPath(Path.Combine(root, relative));
+        if (!full.StartsWith(rootFull, StringComparison.OrdinalIgnoreCase))
+            throw new InvalidDataException($"Delta path escapes the target directory: {relative}");
+
+        return full;
+    }
+
+    private static void CopyTree(string source, string destination)
+    {
+        Directory.CreateDirectory(destination);
+        foreach (var directory in Directory.EnumerateDirectories(source, "*", SearchOption.AllDirectories))
+            Directory.CreateDirectory(Path.Combine(destination, Path.GetRelativePath(source, directory)));
+
+        foreach (var file in Directory.EnumerateFiles(source, "*", SearchOption.AllDirectories))
+            File.Copy(file, Path.Combine(destination, Path.GetRelativePath(source, file)), overwrite: true);
+    }
+
+    private static void DeleteEmptyDirectories(string root)
+    {
+        foreach (var directory in Directory.EnumerateDirectories(root, "*", SearchOption.AllDirectories).OrderByDescending(d => d.Length))
+        {
+            if (!Directory.EnumerateFileSystemEntries(directory).Any())
+                Directory.Delete(directory);
         }
     }
 

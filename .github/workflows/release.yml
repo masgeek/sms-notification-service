@@ -236,6 +236,37 @@ jobs:
           make_payload "" "FeeSyncer-Payload-${VERSION}.zip"
           make_payload "-framework" "FeeSyncer-Framework-Payload-${VERSION}.zip"
 
+      # Optional: file-level deltas against the previous release, so clients download only the changed files.
+      # Any failure here just means no delta is published; the full payload is always there as the fallback.
+      - name: Build delta payloads
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set +e
+          TAG=$(gh release list --repo "$GITHUB_REPOSITORY" --exclude-drafts --limit 10 --json tagName -q '.[].tagName' \
+            | grep -E '^v?[0-9]+\.[0-9]+\.[0-9]+$' | grep -vxE "v?${VERSION//./\\.}" | head -1)
+          if [ -z "$TAG" ]; then
+            echo "No previous release; skipping deltas."
+            exit 0
+          fi
+          PREV="${TAG#v}"
+          mkdir -p prev
+          for spec in "FeeSyncer-Payload:FeeSyncer-Delta" "FeeSyncer-Framework-Payload:FeeSyncer-Framework-Delta"; do
+            payload="${spec%%:*}"
+            delta="${spec##*:}"
+            out="${delta}-${PREV}-to-${VERSION}.zip"
+            if gh release download "$TAG" --repo "$GITHUB_REPOSITORY" --pattern "${payload}-${PREV}.zip" --dir prev \
+               && pwsh -NoProfile -File .github/scripts/build-delta.ps1 \
+                    -Old "prev/${payload}-${PREV}.zip" -New "${payload}-${VERSION}.zip" -From "$PREV" -To "$VERSION" -Out "$out"; then
+              echo "Built $out"
+            else
+              echo "::warning::No ${delta} against ${PREV}; clients on that version will download the full payload."
+              rm -f "$out"
+            fi
+          done
+          exit 0
+
       - name: Install Inno Setup
         run: choco install innosetup -y
 
@@ -289,6 +320,7 @@ jobs:
           path: |
             FeeSyncer-*-win-x64.zip
             FeeSyncer*-Payload-*.zip
+            FeeSyncer*-Delta-*.zip
             FeeSyncer*-Setup-*.exe
           retention-days: 1
 
@@ -328,6 +360,8 @@ jobs:
           RELEASE_TAG: ${{ needs.tag.outputs.new_tag }}
           GITHUB_RELEASE_BASE_URL: https://github.com/${{ github.repository }}/releases/download
           UPDATE_SIGNING_KEY: ${{ secrets.UPDATE_SIGNING_KEY }}
+          # Shown in the Tray while the update is pending; capped at 4000 characters by the manifest scripts.
+          RELEASE_NOTES: ${{ needs.tag.outputs.changelog }}
         run: |
           set -euo pipefail
 
@@ -364,6 +398,8 @@ jobs:
             artifacts/FeeSyncer-Updater-Setup-*.exe
             artifacts/FeeSyncer-Payload-*.zip
             artifacts/FeeSyncer-Framework-Payload-*.zip
+            artifacts/FeeSyncer-Delta-*.zip
+            artifacts/FeeSyncer-Framework-Delta-*.zip
             artifacts/latest.json*
 
       # Never publish a release with missing or truncated files: compare the draft's assets with what was built.
@@ -378,7 +414,8 @@ jobs:
 
           missing=0
           for f in artifacts/FeeSyncer-*-win-x64.zip artifacts/FeeSyncer-*Setup-*.exe \
-                   artifacts/FeeSyncer-*Payload-*.zip artifacts/latest.json artifacts/latest.json.sig; do
+                   artifacts/FeeSyncer-*Payload-*.zip artifacts/FeeSyncer-*Delta-*.zip \
+                   artifacts/latest.json artifacts/latest.json.sig; do
             [ -f "$f" ] || continue
             line="$(basename "$f") $(wc -c < "$f" | tr -d ' ')"
             if ! grep -qxF "$line" remote.txt; then
@@ -411,6 +448,8 @@ jobs:
           RELEASE_VERSION: ${{ needs.tag.outputs.version }}
           RELEASE_TAG: ${{ needs.tag.outputs.new_tag }}
           UPDATE_SIGNING_KEY: ${{ secrets.UPDATE_SIGNING_KEY }}
+          # Shown in the Tray while the update is pending; capped at 4000 characters by the manifest scripts.
+          RELEASE_NOTES: ${{ needs.tag.outputs.changelog }}
         run: |
           set -euo pipefail
 
