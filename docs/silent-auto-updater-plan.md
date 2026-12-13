@@ -171,7 +171,7 @@ If it fails, or `apply.json` shows N starts in M minutes (default 3 in 10) witho
 Service registration or Servy option changes, new service, new Inno `[Files]` outside `versions\`, runtime changes for framework-dependent installs. Use the unattended installer path described in Option C (one-shot SYSTEM task, `/VERYSILENT /SUPPRESSMSGBOXES /NORESTART /CLOSEAPPLICATIONS /SP- /NOCANCEL /LOG /UNATTENDED=1 /RESULTFILE`), still inside the window and behind the busy gate.
 
 ### 3A.7 Known gaps to handle
-- **Add/Remove Programs version** is written by Inno and is not changed by a payload swap. Fix by writing `DisplayVersion` under the uninstall key from the Updater after a healthy apply (or document that it shows the installer base version).
+- **Add/Remove Programs version** (done): Inno writes `DisplayVersion`/`DisplayName` once. After a healthy apply, a rollback, and at Updater start, the Updater rewrites them under both installers' `{AppId}_is1` uninstall keys (64- and 32-bit views, preserving the "(Framework)" suffix) and refreshes `HKLM\SOFTWARE\Munywele\FeeSyncer\InstalledVersion`. Registry failures are logged and never fail or roll back an update (`Shared/Updates/InstallRegistration.cs`).
 - **Tray:** restart it in active sessions after a healthy apply only if it was running (`WTSQueryUserToken` + `CreateProcessAsUser`); at a natural reboot it starts via `{commonstartup}`.
 - **Payload release artifacts:** `release.yml` additionally publishes a payload zip and per-file hash list, covered by the signed manifest.
 - **Config compatibility** across one version (expand/contract) still applies, so rollback by junction flip is safe.
