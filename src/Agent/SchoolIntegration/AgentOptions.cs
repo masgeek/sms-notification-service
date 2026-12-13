@@ -47,6 +47,9 @@ internal sealed class AgentOptions
     [Range(1, 1024)]
     public long MaxLogFileSizeMb { get; init; } = 10;
 
+    /// <summary>Adds the auto-updater's status (version, pending update, last problem) to each heartbeat.</summary>
+    public bool ReportUpdaterStatus { get; init; } = true;
+
     public bool MqttEnabled { get; init; } = true;
 
     public string MqttBrokerHost { get; init; } = "wss://mqtt.munywele.co.ke/mqtt";

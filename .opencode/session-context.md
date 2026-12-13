@@ -1,11 +1,22 @@
-# Session Context — 2026-07-19
+# Session Context
+
+Refreshed 2026-12-13 from the source on `develop` (`1a62f8b`). The sections after
+"Recent Work" are the notes from the 2026-07-19 session and are kept as history.
 
 ## Current State
 
-- **Branch:** `develop` at `c47084d` (behind origin by 2)
-- **All known issues resolved**
+- **Branch:** work on `develop`; release PRs go `develop` -> `main`
+- **Tests:** 223 xUnit tests (SMS 23, Agent 36, Tray 164)
+- **Projects:** Sms, Agent, Updater, Shared, Tray, Console (`FeeSyncer.slnx`)
+- **Workflows:** `ci.yml`, `release-pr.yml`, `release.yml`, `publish-s3.yml`, `renovate-refresh.yml` (the old `tests.yml` and the auto-review workflow no longer exist)
+- **Open work:** PR #110 (`feature/updater-extras`) is not merged; the silent updater is only partly built (see `docs/silent-auto-updater.md`)
 
-## What We Did Today
+## Recent Work
+
+- Review fixes (PRs #91-#96): SMS retries 401/403/408/429/5xx with backoff; `PROCESSED` status write retried; `SqlDependency` listener start/stop locking and re-registration sweep; Agent worker backs off instead of stopping on auth/protocol errors, `Retry-After` capped at 1 hour; MQTT refuses `ws://` to non-loopback hosts; graceful service stop in the tray; tray notification and icon-handle fixes; silent uninstall keeps configuration and logs; `release.yml` hardening, manual runs only from `main`
+- Updater and release work (PRs #98-#109): signed manifest schema 2 and `latest.json.sig`, mandatory CI signing with a pinned public key, `FeeSyncer.Updater` service and its installer, versioned `versions\<ver>` + `current` install layout, Tray Automatic Updates window, draft-then-verify GitHub releases, S3 multipart upload, manual Publish S3 workflow, release PRs only for shipped code, releasing an existing tag
+
+## What We Did on 2026-07-19
 
 ### 1. Console app integration into installer + CI/CD + publish scripts
 - `publish.ps1` / `publish-framework.ps1` — added console app publish
@@ -48,7 +59,7 @@
 - `publish.ps1`, `publish-framework.ps1`
 - `installer/installer.iss`, `installer/installer-framework.iss`
 - `installer/code/globals.iss`, `wizard.iss`, `install.iss`, `uninstall.iss`
-- `.github/workflows/tests.yml`, `.github/workflows/release.yml`
+- `.github/workflows/tests.yml` (now `ci.yml`), `.github/workflows/release.yml`
 - `.gitignore`
 - `src/Tray/TrayIcon.cs` (ForceCreate fix)
 - `tests/Sms/TrayIconForceCreateTests.cs` (new)

@@ -95,6 +95,29 @@ public sealed class ChannelRelease
     public bool RequiresInstaller { get; set; }
 
     public List<string>? BlockedVersions { get; set; }
+
+    /// <summary>Short plain-text release notes shown in the Tray while the update is pending.</summary>
+    public string? Notes { get; set; }
+
+    /// <summary>Optional file-level deltas against earlier releases; the full payload is always the fallback.</summary>
+    public ManifestDeltas? Deltas { get; set; }
+
+    public const int MaxNotesLength = 4000;
+}
+
+public sealed class ManifestDeltas
+{
+    public List<ManifestDelta>? SelfContained { get; set; }
+    public List<ManifestDelta>? Framework { get; set; }
+}
+
+/// <summary>A delta zip that turns installed version <see cref="From"/> into this release.</summary>
+public sealed class ManifestDelta
+{
+    public string? From { get; set; }
+    public string? Url { get; set; }
+    public string? Sha256 { get; set; }
+    public long? Size { get; set; }
 }
 
 public sealed class ManifestInstallers

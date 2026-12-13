@@ -29,11 +29,31 @@ artifact_json() {
     '{ url: $url, sha256: $sha256, size: $size }'
 }
 
+# Optional file-level deltas against earlier releases: FeeSyncer[-Framework]-Delta-<from>-to-<version>.zip
+delta_array() {
+  local prefix="$1" items="[]" file from
+  for file in "$DIR"/"${prefix}"-*-to-"${VERSION}".zip; do
+    [ -f "$file" ] || continue
+    from=$(basename "$file" .zip)
+    from=${from#"${prefix}-"}
+    from=${from%"-to-${VERSION}"}
+    items=$(jq -n --argjson items "$items" --argjson artifact "$(artifact_json "$file")" --arg from "$from" \
+      '$items + [($artifact + { from: $from })]')
+  done
+  echo "$items"
+}
+
 SELF=$(artifact_json "$(find_one "FeeSyncer-Setup-${VERSION}.exe")")
 FRAMEWORK=$(artifact_json "$(find_one "FeeSyncer-Framework-Setup-${VERSION}.exe")")
 PAYLOAD_SELF=$(artifact_json "$(find_one "FeeSyncer-Payload-${VERSION}.zip")")
 PAYLOAD_FRAMEWORK=$(artifact_json "$(find_one "FeeSyncer-Framework-Payload-${VERSION}.zip")")
 UPDATER=$(artifact_json "$(find_one "FeeSyncer-Updater-Setup-${VERSION}.exe")")
+DELTAS_SELF=$(delta_array "FeeSyncer-Delta")
+DELTAS_FRAMEWORK=$(delta_array "FeeSyncer-Framework-Delta")
+
+# Short plain-text release notes shown in the Tray while an update is pending (the Updater also caps them).
+NOTES="${RELEASE_NOTES:-}"
+NOTES="${NOTES:0:4000}"
 
 jq -n \
   --arg version "$VERSION" \
@@ -43,10 +63,18 @@ jq -n \
   --argjson payloadSelf "$PAYLOAD_SELF" \
   --argjson payloadFramework "$PAYLOAD_FRAMEWORK" \
   --argjson updater "$UPDATER" \
+  --argjson deltasSelf "$DELTAS_SELF" \
+  --argjson deltasFramework "$DELTAS_FRAMEWORK" \
+  --arg notes "$NOTES" \
   '{
     version: $version,
     publishedAt: $publishedAt,
     installers: { selfContained: $self, framework: $framework },
     payloads: { selfContained: $payloadSelf, framework: $payloadFramework },
     updater: ($updater + { version: $version })
-  }' > "$OUT"
+  }
+  + (if ($deltasSelf | length) + ($deltasFramework | length) > 0
+     then { deltas: ((if ($deltasSelf | length) > 0 then { selfContained: $deltasSelf } else {} end)
+                     + (if ($deltasFramework | length) > 0 then { framework: $deltasFramework } else {} end)) }
+     else {} end)
+  + (if $notes != "" then { notes: $notes } else {} end)' > "$OUT"

@@ -11,10 +11,18 @@ on:
   #   paths-ignore:
   #     - "**.md"
   #     - "docs/**"
+  # Pushing a version tag (for example one created with `gh api` or `git push`) releases exactly that tag.
+  push:
+    tags:
+      - "[0-9]+.[0-9]+.[0-9]+"
   workflow_dispatch:
     inputs:
+      tag:
+        description: "Release this existing tag, for example 5.0.1. Empty computes the next version from main."
+        type: string
+        default: ""
       force:
-        description: "Release even if no release-relevant files changed since the last tag"
+        description: "Release even if no release-relevant files changed since the last tag (computed versions only)"
         type: boolean
         default: false
 
@@ -31,24 +39,55 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 5
     if: >
-      github.event_name == 'push' ||
-      (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main') ||
+      (github.event_name == 'push' && github.event.deleted != true) ||
+      (github.event_name == 'workflow_dispatch' && (github.ref == 'refs/heads/main' || inputs.tag != '')) ||
       github.event.workflow_run.conclusion == 'success'
     outputs:
-      release_needed: ${{ steps.changes.outputs.release_needed }}
-      version: ${{ steps.tag_version.outputs.version }}
-      new_tag: ${{ steps.tag_version.outputs.new_tag }}
+      release_needed: ${{ steps.existing.outputs.release_needed || steps.changes.outputs.release_needed }}
+      version: ${{ steps.existing.outputs.version || steps.tag_version.outputs.version }}
+      new_tag: ${{ steps.existing.outputs.new_tag || steps.tag_version.outputs.new_tag }}
       changelog: ${{ steps.tag_version.outputs.changelog }}
+      # Ref to build; empty keeps the workflow's default.
+      ref: ${{ steps.existing.outputs.ref }}
+      # Only tags this run created may be removed again by cleanup-tag.
+      tag_created: ${{ steps.tag_version.outcome == 'success' }}
     steps:
       - name: Checkout code
         uses: actions/checkout@v7
         with:
           fetch-depth: 0
+          ref: ${{ inputs.tag != '' && format('refs/tags/{0}', inputs.tag) || '' }}
+
+      # A tag someone already created (tag push, or dispatch with a tag) is released as it is:
+      # no version is computed and no tag is created or removed by this workflow.
+      - name: Use existing tag
+        id: existing
+        if: github.ref_type == 'tag' || inputs.tag != ''
+        env:
+          TAG: ${{ inputs.tag || github.ref_name }}
+        run: |
+          set -euo pipefail
+          if ! [[ "$TAG" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "::error::Tag '$TAG' is not a plain version like 5.0.1"
+            exit 1
+          fi
+          git rev-parse -q --verify "refs/tags/$TAG^{commit}" >/dev/null \
+            || { echo "::error::Tag $TAG does not exist"; exit 1; }
+          git merge-base --is-ancestor "refs/tags/$TAG^{commit}" origin/main \
+            || { echo "::error::Tag $TAG is not on main"; exit 1; }
+          {
+            echo "release_needed=true"
+            echo "version=$TAG"
+            echo "new_tag=$TAG"
+            echo "ref=refs/tags/$TAG"
+          } >> "$GITHUB_OUTPUT"
+          echo "Releasing existing tag $TAG" | tee -a "$GITHUB_STEP_SUMMARY"
 
       # Only shipped code creates a release and a tag. Docs, tests, workflows, markdown
       # and other non-shipped files are ignored so they do not add release/tag noise.
       - name: Detect release-relevant changes
         id: changes
+        if: steps.existing.outcome == 'skipped'
         env:
           FORCE: ${{ inputs.force }}
         run: |
@@ -74,7 +113,7 @@ jobs:
 
       - name: Generate Tag
         id: tag_version
-        if: steps.changes.outputs.release_needed == 'true'
+        if: steps.existing.outcome == 'skipped' && steps.changes.outputs.release_needed == 'true'
         uses: masgeek/github-tag-action@release
         with:
           github_token: ${{ secrets.GITHUB_TOKEN }}
@@ -82,6 +121,7 @@ jobs:
           create_annotated_tag: true
 
       - name: Debug tag outputs
+        if: steps.tag_version.outcome == 'success'
         # Values are passed through env, never interpolated into the script: the changelog
         # is built from commit messages and must be treated as untrusted input.
         env:
@@ -105,6 +145,8 @@ jobs:
     steps:
       - name: Checkout code
         uses: actions/checkout@v7
+        with:
+          ref: ${{ needs.tag.outputs.ref }}
 
       - name: Setup .NET SDK
         uses: actions/setup-dotnet@v6
@@ -194,6 +236,37 @@ jobs:
           make_payload "" "FeeSyncer-Payload-${VERSION}.zip"
           make_payload "-framework" "FeeSyncer-Framework-Payload-${VERSION}.zip"
 
+      # Optional: file-level deltas against the previous release, so clients download only the changed files.
+      # Any failure here just means no delta is published; the full payload is always there as the fallback.
+      - name: Build delta payloads
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set +e
+          TAG=$(gh release list --repo "$GITHUB_REPOSITORY" --exclude-drafts --limit 10 --json tagName -q '.[].tagName' \
+            | grep -E '^v?[0-9]+\.[0-9]+\.[0-9]+$' | grep -vxE "v?${VERSION//./\\.}" | head -1)
+          if [ -z "$TAG" ]; then
+            echo "No previous release; skipping deltas."
+            exit 0
+          fi
+          PREV="${TAG#v}"
+          mkdir -p prev
+          for spec in "FeeSyncer-Payload:FeeSyncer-Delta" "FeeSyncer-Framework-Payload:FeeSyncer-Framework-Delta"; do
+            payload="${spec%%:*}"
+            delta="${spec##*:}"
+            out="${delta}-${PREV}-to-${VERSION}.zip"
+            if gh release download "$TAG" --repo "$GITHUB_REPOSITORY" --pattern "${payload}-${PREV}.zip" --dir prev \
+               && pwsh -NoProfile -File .github/scripts/build-delta.ps1 \
+                    -Old "prev/${payload}-${PREV}.zip" -New "${payload}-${VERSION}.zip" -From "$PREV" -To "$VERSION" -Out "$out"; then
+              echo "Built $out"
+            else
+              echo "::warning::No ${delta} against ${PREV}; clients on that version will download the full payload."
+              rm -f "$out"
+            fi
+          done
+          exit 0
+
       - name: Install Inno Setup
         run: choco install innosetup -y
 
@@ -247,6 +320,7 @@ jobs:
           path: |
             FeeSyncer-*-win-x64.zip
             FeeSyncer*-Payload-*.zip
+            FeeSyncer*-Delta-*.zip
             FeeSyncer*-Setup-*.exe
           retention-days: 1
 
@@ -286,6 +360,8 @@ jobs:
           RELEASE_TAG: ${{ needs.tag.outputs.new_tag }}
           GITHUB_RELEASE_BASE_URL: https://github.com/${{ github.repository }}/releases/download
           UPDATE_SIGNING_KEY: ${{ secrets.UPDATE_SIGNING_KEY }}
+          # Shown in the Tray while the update is pending; capped at 4000 characters by the manifest scripts.
+          RELEASE_NOTES: ${{ needs.tag.outputs.changelog }}
         run: |
           set -euo pipefail
 
@@ -322,31 +398,9 @@ jobs:
             artifacts/FeeSyncer-Updater-Setup-*.exe
             artifacts/FeeSyncer-Payload-*.zip
             artifacts/FeeSyncer-Framework-Payload-*.zip
+            artifacts/FeeSyncer-Delta-*.zip
+            artifacts/FeeSyncer-Framework-Delta-*.zip
             artifacts/latest.json*
-
-      - name: Publish public S3 update channel
-        shell: bash
-        env:
-          AWS_ACCESS_KEY_ID: ${{ secrets.S3_ACCESS_KEY_ID }}
-          AWS_SECRET_ACCESS_KEY: ${{ secrets.S3_SECRET_ACCESS_KEY }}
-          AWS_DEFAULT_REGION: us-east-1
-          S3_ENDPOINT: https://s3.munywele.co.ke
-          S3_BUCKET: fee-syncer
-          S3_PUBLIC_BASE_URL: https://s3.munywele.co.ke/fee-syncer
-          RELEASE_VERSION: ${{ needs.tag.outputs.version }}
-          RELEASE_TAG: ${{ needs.tag.outputs.new_tag }}
-          UPDATE_SIGNING_KEY: ${{ secrets.UPDATE_SIGNING_KEY }}
-        run: |
-          set -euo pipefail
-
-          VERSION="${RELEASE_VERSION:-${RELEASE_TAG:-}}"
-          VERSION="${VERSION#v}"
-          if [ -z "$VERSION" ]; then
-            echo "Release version is empty"
-            exit 1
-          fi
-
-          bash .github/scripts/publish-s3.sh "$VERSION" artifacts
 
       # Never publish a release with missing or truncated files: compare the draft's assets with what was built.
       - name: Verify draft release assets
@@ -360,7 +414,8 @@ jobs:
 
           missing=0
           for f in artifacts/FeeSyncer-*-win-x64.zip artifacts/FeeSyncer-*Setup-*.exe \
-                   artifacts/FeeSyncer-*Payload-*.zip artifacts/latest.json artifacts/latest.json.sig; do
+                   artifacts/FeeSyncer-*Payload-*.zip artifacts/FeeSyncer-*Delta-*.zip \
+                   artifacts/latest.json artifacts/latest.json.sig; do
             [ -f "$f" ] || continue
             line="$(basename "$f") $(wc -c < "$f" | tr -d ' ')"
             if ! grep -qxF "$line" remote.txt; then
@@ -372,13 +427,40 @@ jobs:
           [ "$missing" = 0 ] || exit 1
           echo "All $(grep -c . remote.txt) assets are on the draft release." | tee -a "$GITHUB_STEP_SUMMARY"
 
-      # Last step: the GitHub release becomes public (and immutable) only after S3 has the files.
-      # If an earlier step fails the release stays a draft; fix and run "Publish S3" to finish it.
+      # The GitHub release is published once its draft is verified. If an earlier step fails it stays a draft
+      # (cleanup-tag removes it with its tag); fix and re-run.
       - name: Publish GitHub release
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           RELEASE_TAG: ${{ needs.tag.outputs.new_tag }}
         run: gh release edit "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" --draft=false --latest
+
+      # Last step: if S3 fails here the GitHub release is already public; run "Publish S3" with the tag to retry.
+      - name: Publish public S3 update channel
+        shell: bash
+        env:
+          AWS_ACCESS_KEY_ID: ${{ secrets.S3_ACCESS_KEY_ID }}
+          AWS_SECRET_ACCESS_KEY: ${{ secrets.S3_SECRET_ACCESS_KEY }}
+          AWS_DEFAULT_REGION: us-east-1
+          S3_ENDPOINT: https://s3.munywele.co.ke
+          S3_BUCKET: fee-syncer
+          S3_PUBLIC_BASE_URL: https://s3.munywele.co.ke/fee-syncer
+          RELEASE_VERSION: ${{ needs.tag.outputs.version }}
+          RELEASE_TAG: ${{ needs.tag.outputs.new_tag }}
+          UPDATE_SIGNING_KEY: ${{ secrets.UPDATE_SIGNING_KEY }}
+          # Shown in the Tray while the update is pending; capped at 4000 characters by the manifest scripts.
+          RELEASE_NOTES: ${{ needs.tag.outputs.changelog }}
+        run: |
+          set -euo pipefail
+
+          VERSION="${RELEASE_VERSION:-${RELEASE_TAG:-}}"
+          VERSION="${VERSION#v}"
+          if [ -z "$VERSION" ]; then
+            echo "Release version is empty"
+            exit 1
+          fi
+
+          bash .github/scripts/publish-s3.sh "$VERSION" artifacts
 
   # Removes the tag this run created when the build or publish failed, so a retry does not hit
   # "tag already exists" and no orphan tag is left behind. Runs as the GitHub App (munywele-bot)
@@ -391,6 +473,7 @@ jobs:
       always() &&
       needs.tag.outputs.release_needed == 'true' &&
       needs.tag.outputs.new_tag != '' &&
+      needs.tag.outputs.tag_created == 'true' &&
       (needs.build.result == 'failure' || needs.build.result == 'cancelled' ||
        needs.release.result == 'failure' || needs.release.result == 'cancelled')
     runs-on: ubuntu-latest

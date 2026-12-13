@@ -67,6 +67,12 @@ builder.Services.AddSingleton(sp => new UpdaterEngine(
     sp.GetRequiredService<VersionLayout>(),
     sp.GetRequiredService<UpdaterPaths>(),
     manifestUrls: DevOverrides.ManifestUrls()));
+var settingsPath = DevOverrides.SettingsPath(Path.Combine(ConfigPathResolver.GetProgramDataDir(), "updatersettings.json"), stateDir);
+builder.Services.AddSingleton(sp => new UpdateAlerter(
+    sp.GetRequiredService<UpdaterPaths>(),
+    new HttpClient { Timeout = TimeSpan.FromSeconds(15) },
+    install.MachineId,
+    () => UpdaterSettings.Load(settingsPath).AlertWebhookUrl));
 builder.Services.AddHostedService<ControlPipeService>();
 builder.Services.AddHostedService(sp => new UpdaterWorker(
     sp.GetRequiredService<UpdaterEngine>(),
@@ -76,7 +82,8 @@ builder.Services.AddHostedService(sp => new UpdaterWorker(
     sp.GetRequiredService<UpdaterControlState>(),
     sp.GetRequiredService<UpdaterStatusHolder>(),
     install,
-    DevOverrides.SettingsPath(Path.Combine(ConfigPathResolver.GetProgramDataDir(), "updatersettings.json"), stateDir),
+    sp.GetRequiredService<UpdateAlerter>(),
+    settingsPath,
     sp.GetRequiredService<ILogger<UpdaterWorker>>()));
 
 using var host = builder.Build();

@@ -8,6 +8,7 @@ Download one of these assets from GitHub Releases:
 |---|---|
 | `FeeSyncer-Setup-<version>.exe` | The target should not require a preinstalled .NET runtime |
 | `FeeSyncer-Framework-Setup-<version>.exe` | .NET 10 Runtime and Desktop Runtime are already installed |
+| `FeeSyncer-Updater-Setup-<version>.exe` | Optional, separate: installs the `FeeSyncer.Updater` silent-update service (see [Silent Updates](#silent-updates)) |
 
 Run the installer as Administrator. Unsigned builds can trigger Windows
 SmartScreen; select **More info > Run anyway** only after verifying the source
@@ -17,11 +18,20 @@ and checksum of the installer.
 
 ```text
 C:\Program Files\FeeSyncer\
-|-- FeeSyncer.Sms.exe
-|-- Agent\FeeSyncer.Agent.exe
-|-- Tray\FeeSyncer.Tray.exe
-`-- Console\FeeSyncer.Console.exe
+|-- versions\<version>\
+|   |-- FeeSyncer.Sms.exe
+|   |-- Agent\FeeSyncer.Agent.exe
+|   |-- Tray\FeeSyncer.Tray.exe
+|   `-- Console\FeeSyncer.Console.exe
+`-- current  ->  versions\<version>      (directory junction)
 ```
+
+Services, shortcuts and the tray relaunch use paths under `current\`, for
+example `C:\Program Files\FeeSyncer\current\Agent\FeeSyncer.Agent.exe`. An
+upgrade from an older flat install (binaries directly under
+`C:\Program Files\FeeSyncer`) migrates to this layout and then removes the flat
+files. The installer also writes `InstallPath`, `InstalledVersion`, `Flavor` and
+`LayoutVersion` under `HKLM\SOFTWARE\Munywele\FeeSyncer`.
 
 Machine data is stored separately:
 
@@ -32,8 +42,8 @@ C:\ProgramData\Munywele\FeeSyncer\logs\
 ```
 
 The installer copies all four applications and creates `FeeSyncer.Sms` and
-`FeeSyncer.Agent` under `LocalSystem`. Both services use manual startup and are
-left stopped so they can be configured first. The installer does not prompt for
+`FeeSyncer.Agent` under `LocalSystem` with delayed-auto startup. On a fresh
+install both services are left stopped so they can be configured first. The installer does not prompt for
 or write database passwords, API tokens, or enrollment codes.
 
 If selected, the tray receives Start Menu and all-users Startup-folder shortcuts
@@ -41,7 +51,7 @@ and opens with `--setup` after installation.
 
 ## First-Time Setup
 
-1. Open `C:\Program Files\FeeSyncer\Tray\FeeSyncer.Tray.exe --setup`.
+1. Open `C:\Program Files\FeeSyncer\current\Tray\FeeSyncer.Tray.exe --setup`.
 2. Configure the SMS database, gateway URL, token, retry values, and logging.
 3. Validate the SMS database, API, and Service Broker connections.
 4. Configure local Agent API and MQTT values.
@@ -74,6 +84,7 @@ build\service\
 build\agent\
 build\tray\
 build\console\
+build\updater\
 ```
 
 Publish framework-dependent applications:
@@ -89,6 +100,7 @@ build\service-framework\
 build\agent-framework\
 build\tray-framework\
 build\console-framework\
+build\updater-framework\
 ```
 
 Build installers:
@@ -96,6 +108,7 @@ Build installers:
 ```powershell
 & "C:\Program Files (x86)\Inno Setup 6\ISCC.exe" /DMyAppVersion=1.2.3 installer\installer.iss
 & "C:\Program Files (x86)\Inno Setup 6\ISCC.exe" /DMyAppVersion=1.2.3 installer\installer-framework.iss
+& "C:\Program Files (x86)\Inno Setup 6\ISCC.exe" /DMyAppVersion=1.2.3 installer\updater.iss
 ```
 
 Run validation:
@@ -114,8 +127,8 @@ Servy is preferred when `servy-cli` is installed:
 ```powershell
 winget install servy
 
-servy-cli install --name="FeeSyncer.Sms" --displayName="FeeSyncer SMS" --path="C:\Program Files\FeeSyncer\FeeSyncer.Sms.exe" --startupDir="C:\Program Files\FeeSyncer" --startupType="Manual" --enableHealth --heartbeatInterval=10 --maxFailedChecks=3 --recoveryAction="RestartProcess" --maxRestartAttempts=3 --quiet
-servy-cli install --name="FeeSyncer.Agent" --displayName="FeeSyncer Agent" --path="C:\Program Files\FeeSyncer\Agent\FeeSyncer.Agent.exe" --startupDir="C:\Program Files\FeeSyncer\Agent" --startupType="Manual" --enableHealth --heartbeatInterval=10 --maxFailedChecks=3 --recoveryAction="RestartProcess" --maxRestartAttempts=3 --quiet
+servy-cli install --name="FeeSyncer.Sms" --displayName="FeeSyncer SMS" --path="C:\Program Files\FeeSyncer\current\FeeSyncer.Sms.exe" --startupDir="C:\Program Files\FeeSyncer\current" --startupType="AutomaticDelayedStart" --enableHealth --heartbeatInterval=10 --maxFailedChecks=3 --recoveryAction="RestartProcess" --maxRestartAttempts=3 --quiet
+servy-cli install --name="FeeSyncer.Agent" --displayName="FeeSyncer Agent" --path="C:\Program Files\FeeSyncer\current\Agent\FeeSyncer.Agent.exe" --startupDir="C:\Program Files\FeeSyncer\current\Agent" --startupType="AutomaticDelayedStart" --enableHealth --heartbeatInterval=10 --maxFailedChecks=3 --recoveryAction="RestartProcess" --maxRestartAttempts=3 --quiet
 ```
 
 The installer configures Servy stdout/stderr files under
@@ -124,8 +137,8 @@ The installer configures Servy stdout/stderr files under
 the native fallback:
 
 ```powershell
-sc.exe create FeeSyncer.Sms binPath= "C:\Program Files\FeeSyncer\FeeSyncer.Sms.exe" start= demand
-sc.exe create FeeSyncer.Agent binPath= "C:\Program Files\FeeSyncer\Agent\FeeSyncer.Agent.exe" start= demand
+sc.exe create FeeSyncer.Sms binPath= "C:\Program Files\FeeSyncer\current\FeeSyncer.Sms.exe" start= delayed-auto obj= LocalSystem
+sc.exe create FeeSyncer.Agent binPath= "C:\Program Files\FeeSyncer\current\Agent\FeeSyncer.Agent.exe" start= delayed-auto obj= LocalSystem
 
 sc.exe description FeeSyncer.Sms "Listens for SMS notifications and sends them to the central API"
 sc.exe description FeeSyncer.Agent "Synchronizes school data with the central gateway"
@@ -134,8 +147,8 @@ sc.exe failure FeeSyncer.Sms reset= 86400 actions= restart/300000/restart/5000/r
 sc.exe failure FeeSyncer.Agent reset= 86400 actions= restart/300000/restart/5000/restart/5000
 ```
 
-The tray Control Panel uses the same Servy-first strategy but creates
-delayed-auto services. Its native fallback also uses delayed-auto startup.
+The tray Control Panel uses the same Servy-first strategy and the same
+delayed-auto startup, including in its native fallback.
 
 ## Service Management
 
@@ -164,21 +177,39 @@ standard Windows **Application** Event Log.
 
 ## Upgrades
 
-The tray can install an available update directly. It downloads the installer to
+The tray can install an available update directly. It first verifies the
+signature of the update manifest against the public key pinned in the code
+(an unsigned or invalid manifest is rejected), then downloads the installer to
 the current user's local update directory, validates the HTTPS origin, exact
 size, and SHA-256 checksum, requests administrator permission, then exits. The
 installer preserves ProgramData configuration and logs, restores the previous
-running state of both services, and relaunches the tray after success.
+running state of both services, and relaunches the tray after success. Each
+upgrade installs a new `versions\<version>` folder and re-points `current`.
 
-The installer is currently unsigned, so Windows displays **Unknown publisher**.
-Operators should cancel if the tray reports any size or checksum mismatch.
-Manual upgrades use the same service-state preservation behavior.
+The installer executable itself is not Authenticode-signed, so Windows displays
+**Unknown publisher**. Operators should cancel if the tray reports any size,
+checksum, or signature failure. Manual upgrades use the same service-state
+preservation behavior.
+
+### Silent Updates
+
+Installing `FeeSyncer-Updater-Setup-<version>.exe` on a machine that already
+uses the versioned layout adds the optional `FeeSyncer.Updater` service
+(`LocalSystem`). It checks the signed manifest, stages the new version under
+`versions\`, applies it only while both services report idle, and rolls back by
+flipping `current` if the health check fails. Settings live in
+`C:\ProgramData\Munywele\FeeSyncer\updatersettings.json`. The tray's
+**Automatic Updates** window shows its status. Read
+[Silent Auto-Updater](silent-auto-updater.md) for what is shipped and what is
+still planned before enabling it on production machines.
 
 ## Uninstall
 
 The uninstaller stops and removes both services and asks whether ProgramData
-configuration and logs should be retained. Preserve that directory if the
-machine will be reinstalled or if credentials and diagnostics are still needed.
+configuration and logs should be retained. A silent uninstall
+(`/VERYSILENT`) never deletes that directory. Preserve it if the machine will
+be reinstalled or if credentials and diagnostics are still needed. The
+`FeeSyncer Updater` installer is removed separately.
 Servy-managed services are removed through `servy-cli`; native services and
 Servy removal failures fall back to `sc.exe delete`.
 
@@ -186,26 +217,35 @@ Servy removal failures fall back to `sc.exe delete`.
 
 | Workflow | Trigger | Purpose |
 |---|---|---|
-| `ci.yml` (CI) | Non-documentation pushes, manual | Build, format, all tests, publish checks, both installer checks |
-| `release-pr.yml` (Release PR) | Successful CI on `develop`, manual | Create/update `develop` to `main` release PR |
-| `release.yml` (Release) | Successful CI on `main`, manual | Tag, publish four ZIPs, build two installers, create release |
-| `auto-review.yml` | Pull-request workflow events | Automated guarded review/approval |
+| `ci.yml` (CI) | Non-documentation pushes, manual | Build, format, all tests, publish checks, installer compile checks (self-contained, framework, updater), installer layout smoke test |
+| `release-pr.yml` (Release PR) | Successful CI on `develop`, manual | Create/update the `develop` to `main` release PR, only when shipped code changed since `main` (`force` input overrides) |
+| `release.yml` (Release) | Successful CI on `main`, push of a `<major>.<minor>.<patch>` tag, manual (from `main`, or with the `tag` of an existing tag on `main`) | Tag when shipped code changed, build, sign the manifest, create a draft GitHub release, verify its assets, publish it, then publish the S3 channel. On failure the draft release and the tag created by that run are removed |
+| `publish-s3.yml` (Publish S3) | Manual, with a release `tag` | Retry the S3 publish for an existing release (re-signs the manifest, then publishes a release that is still a draft) |
+| `renovate-refresh.yml` (Renovate Refresh) | Weekly, manual | Ask Renovate to rebase PRs older than 60 days |
 
 Release assets are four self-contained ZIPs for SMS, Agent, Tray, and Console,
-plus self-contained and framework-dependent installers and `latest.json`. The release workflow
-also publishes only the two installer `.exe` files to the public `fee-syncer`
-S3 bucket and publishes
-`https://s3.munywele.co.ke/fee-syncer/latest.json` after all versioned objects.
-The tray uses the public GitHub release manifest as a fallback only when the S3
-manifest is unavailable or invalid. Both manifests declare exact installer sizes
-and SHA-256 checksums.
+the self-contained, framework-dependent and updater installers, two update
+payload ZIPs, and `latest.json` with its detached signature `latest.json.sig`.
+The release workflow also publishes the three installers and two payloads to the
+public `fee-syncer` S3 bucket under `<version>/`, uploaded in 8 MB parts, and
+publishes `https://s3.munywele.co.ke/fee-syncer/latest.json` and
+`latest.json.sig` after all versioned objects.
+The tray and the Updater use the public GitHub release manifest as a fallback
+only when the S3 manifest is unavailable or invalid. Both manifests declare
+exact installer sizes and SHA-256 checksums and must verify against the pinned
+signing key (see [Update Signing Key](update-signing-key.md)). Manual
+`release.yml` runs are limited to `main` or to an existing tag on `main`.
 
-Configure these private repository secrets before running a release:
+Configure these repository secrets before running a release:
 
 ```text
 S3_ACCESS_KEY_ID
 S3_SECRET_ACCESS_KEY
+UPDATE_SIGNING_KEY      (in the release-signing environment)
+APP_PRIVATE_KEY         (GitHub App used by the release PR and tag cleanup)
 ```
+
+and the repository variable `APP_CLIENT_ID` for that GitHub App.
 
 The S3 account needs write access to `s3://fee-syncer`, while anonymous users
 need read-only access through `https://s3.munywele.co.ke/fee-syncer/`. The
@@ -251,6 +291,6 @@ WHERE name = 'school';
 
 ### Tray does not start automatically
 
-1. Verify `C:\Program Files\FeeSyncer\Tray\FeeSyncer.Tray.exe` exists.
+1. Verify `C:\Program Files\FeeSyncer\current\Tray\FeeSyncer.Tray.exe` exists (the `current` junction points at the active `versions\<version>` folder).
 2. Inspect the all-users Startup folder for the FeeSyncer shortcut.
 3. Run the executable manually and inspect ProgramData logs.
