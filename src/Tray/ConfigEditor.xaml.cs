@@ -10,6 +10,7 @@ using System.Windows.Controls;
 using Microsoft.Data.SqlClient;
 using MQTTnet;
 using FeeSyncer.Shared;
+using FeeSyncer.Shared.Logging;
 
 namespace FeeSyncer.Tray;
 
@@ -39,6 +40,7 @@ public partial class ConfigEditor : UserControl
         {
             LoadSmsDefaults();
             LoadTrayDefaults();
+            LoadLogRotation();
             var configPath = ConfigPathResolver.FindConfigFile();
             if (!File.Exists(configPath))
             {
@@ -76,14 +78,6 @@ public partial class ConfigEditor : UserControl
                 if (sms.TryGetProperty("RetryPollIntervalSeconds", out var poll) &&
                     poll.TryGetInt32(out var pollVal))
                     PollIntervalBox.Text = pollVal.ToString();
-
-                if (sms.TryGetProperty("LogRetentionDays", out var retention) &&
-                    retention.TryGetInt32(out var retentionVal))
-                    RetentionBox.Text = retentionVal.ToString();
-
-                if (sms.TryGetProperty("MaxLogFileSizeMb", out var maxSize) &&
-                    maxSize.TryGetInt64(out var maxSizeVal))
-                    MaxSizeBox.Text = maxSizeVal.ToString();
             }
 
             if (doc.RootElement.TryGetProperty("Logging", out var logging) &&
@@ -184,9 +178,53 @@ public partial class ConfigEditor : UserControl
         TokenBox.Password = string.Empty;
         BackoffBox.Text = "30";
         PollIntervalBox.Text = "30";
-        RetentionBox.Text = "7";
-        MaxSizeBox.Text = "10";
+        ShowLogRotation(new LogSettings());
         LogLevelBox.SelectedValue = "Information";
+    }
+
+    private void LoadLogRotation()
+    {
+        var settings = LogSettings.LoadGlobal();
+
+        // Per-service keys written by older versions still win for that service until the next save.
+        var configPath = ConfigPathResolver.FindConfigFile();
+        if (File.Exists(configPath))
+        {
+            using var doc = JsonDocument.Parse(File.ReadAllText(configPath));
+            if (doc.RootElement.TryGetProperty("SmsService", out var sms))
+            {
+                if (sms.TryGetProperty("LogRetentionDays", out var days) && days.TryGetInt32(out var daysValue))
+                    settings = settings with { RetentionDays = daysValue };
+                if (sms.TryGetProperty("MaxLogFileSizeMb", out var size) && size.TryGetInt64(out var sizeValue))
+                    settings = settings with { MaxFileSizeMb = sizeValue };
+            }
+        }
+
+        ShowLogRotation(settings.Normalize());
+    }
+
+    private void ShowLogRotation(LogSettings settings)
+    {
+        RetentionBox.Text = settings.RetentionDays.ToString();
+        MaxSizeBox.Text = settings.MaxFileSizeMb.ToString();
+        MaxFileCountBox.Text = settings.MaxFileCount.ToString();
+        MaxTotalSizeBox.Text = settings.MaxTotalSizeMb.ToString();
+        RollingIntervalBox.SelectedValue = settings.RollingInterval.ToString();
+    }
+
+    private LogSettings ReadLogRotation()
+    {
+        var current = LogSettings.LoadGlobal();
+        return new LogSettings
+        {
+            RetentionDays = int.TryParse(RetentionBox.Text, out var retention) ? retention : current.RetentionDays,
+            MaxFileSizeMb = long.TryParse(MaxSizeBox.Text, out var maxSize) ? maxSize : current.MaxFileSizeMb,
+            MaxFileCount = int.TryParse(MaxFileCountBox.Text, out var maxFiles) ? maxFiles : current.MaxFileCount,
+            MaxTotalSizeMb = long.TryParse(MaxTotalSizeBox.Text, out var maxTotal) ? maxTotal : current.MaxTotalSizeMb,
+            RollingInterval = Enum.TryParse<Serilog.RollingInterval>(RollingIntervalBox.SelectedValue?.ToString(), out var interval)
+                ? interval
+                : current.RollingInterval,
+        }.Normalize();
     }
 
     private void LoadApiEndpoints(JsonElement feeSyncer)
@@ -394,6 +432,8 @@ public partial class ConfigEditor : UserControl
         agent["AgentToken"] = string.IsNullOrWhiteSpace(token) ? AgentTokenBox.Password.Trim() : token;
         agent["RequestTimeoutSeconds"] = ParsedInt(RequestTimeoutBox.Text, 30);
         agent["IdleDelaySeconds"] = ParsedInt(IdleDelayBox.Text, 5);
+        agent.Remove("LogRetentionDays");
+        agent.Remove("MaxLogFileSizeMb");
         agent["HeartbeatSeconds"] = ParsedInt(HeartbeatBox.Text, 60);
         agent["LeaseRenewalSeconds"] = ParsedInt(LeaseRenewalBox.Text, 30);
         agent["LocalApiBaseUrl"] = LocalApiUrlBox.Text.Trim();
@@ -929,8 +969,8 @@ public partial class ConfigEditor : UserControl
             smsDict["AuthorizationToken"] = TokenBox.Password;
             if (int.TryParse(BackoffBox.Text, out var backoff)) smsDict["RetryBackoffSeconds"] = backoff;
             if (int.TryParse(PollIntervalBox.Text, out var poll)) smsDict["RetryPollIntervalSeconds"] = poll;
-            if (int.TryParse(RetentionBox.Text, out var retention)) smsDict["LogRetentionDays"] = retention;
-            if (int.TryParse(MaxSizeBox.Text, out var maxSize)) smsDict["MaxLogFileSizeMb"] = maxSize;
+            smsDict.Remove("LogRetentionDays");
+            smsDict.Remove("MaxLogFileSizeMb");
             mutable["SmsService"] = smsDict;
             mutable["Logging"] = BuildLoggingSettings(root, SelectedLogLevel());
 
@@ -944,6 +984,7 @@ public partial class ConfigEditor : UserControl
 
             var output = JsonSerializer.Serialize(mutable, new JsonSerializerOptions { WriteIndented = true });
             await File.WriteAllTextAsync(configPath, output);
+            LogSettings.SaveGlobal(ReadLogRotation());
             await SaveAgentConfigAsync(string.Empty);
             _updater.SetCheckInterval(UpdateCheckSchedule.ParseOrDefault(UpdateCheckIntervalBox.SelectedValue?.ToString()));
 

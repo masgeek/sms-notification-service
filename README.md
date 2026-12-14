@@ -132,12 +132,13 @@ never commit production values.
     "ConnectionString": "Server=127.0.0.1;Database=school;User Id=sa;Password=...;TrustServerCertificate=True;",
     "AuthorizationToken": "...",
     "RetryBackoffSeconds": 30,
-    "RetryPollIntervalSeconds": 30,
-    "LogRetentionDays": 7,
-    "MaxLogFileSizeMb": 10
+    "RetryPollIntervalSeconds": 30
   }
 }
 ```
+
+Log rotation, retention and the total log-folder size cap are shared by all
+services and set in `logsettings.json`; see [docs/deployment.md](docs/deployment.md#logging).
 
 `SmsService:SmsApiUrl` is derived from `FeeSyncer:BaseUrl` and the configured
 SMS endpoint when a base URL is present.

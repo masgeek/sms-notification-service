@@ -22,8 +22,7 @@ SerilogLogging.Configure(
     "Updater",
     builder.Environment.EnvironmentName,
     ConfigPathResolver.GetLogDir(),
-    retentionDays: 14,
-    maxFileSizeMb: 10,
+    LogSettings.Resolve(key => builder.Configuration[key], defaults: new LogSettings { RetentionDays = 14 }),
     SerilogLogging.GetMinimumLevel(builder.Configuration["Logging:LogLevel:Default"]));
 
 var installOrNull = InstallInfo.Read(appRootArg);

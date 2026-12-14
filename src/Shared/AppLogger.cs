@@ -17,8 +17,7 @@ public sealed class AppLogger
             appName,
             Environment.GetEnvironmentVariable("DOTNET_ENVIRONMENT") ?? "Production",
             logDirectory,
-            retentionDays: 7,
-            maxFileSizeMb: 10,
+            LogSettings.Resolve(LogSettings.FromEnvironment),
             writeToConsole: appName.Equals("ConsoleApp", StringComparison.Ordinal));
     }
 

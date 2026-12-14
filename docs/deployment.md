@@ -171,9 +171,46 @@ Application logs are written to:
 C:\ProgramData\Munywele\FeeSyncer\logs\
 ```
 
-SMS logs rotate by category and day, with approximate size rotation and startup
-retention cleanup. The installer registers a `FeeSyncer.Sms` source in the
-standard Windows **Application** Event Log.
+Every FeeSyncer process (Sms, Agent, Updater, Tray, Console) writes JSON logs
+with the same rotation rules. The installer registers a `FeeSyncer.Sms` source
+in the standard Windows **Application** Event Log.
+
+Rotation is configured once for all processes in
+`C:\ProgramData\Munywele\FeeSyncer\logsettings.json` (optional; defaults apply
+when it is missing). Changes take effect when a service restarts.
+
+The same values are editable in the Tray under **Settings > Logging > Log Rotation**;
+**Save All** writes `logsettings.json` and removes the older per-service retention and
+size keys so the shared values apply.
+
+```json
+{
+  "Log": {
+    "RetentionDays": 7,
+    "MaxFileSizeMb": 10,
+    "MaxTotalSizeMb": 500,
+    "MaxFileCount": 60,
+    "RollingInterval": "Day"
+  }
+}
+```
+
+| Setting | Default | Meaning |
+|---|---|---|
+| `RetentionDays` | 7 (Updater 14) | Days to keep files, 1-365. Older files are deleted. |
+| `MaxFileSizeMb` | 10 | A file rolls to a new one at this size, 1-1024. |
+| `MaxTotalSizeMb` | 500 | Cap for the whole log folder. The oldest files are deleted first, hourly, and the newest file of each process is kept. `0` turns the cap off. |
+| `MaxFileCount` | 60 | Most rolled files kept per process (Sms, Agent, ...), the oldest deleted first, 0-10000. `0` means no limit. |
+| `RollingInterval` | `Day` | `Hour`, `Day`, `Month`, `Year` or `Infinite`. |
+
+Precedence, lowest to highest: built-in defaults, `logsettings.json`, the
+process's own configuration (`Log:*` keys, or environment variables such as
+`Log__RetentionDays`), then the older per-service keys
+(`SmsService:LogRetentionDays`, `SmsService:MaxLogFileSizeMb`,
+`Agent:LogRetentionDays`, `Agent:MaxLogFileSizeMb`), which still work and win
+when set. Debug builds ignore the ProgramData file. The Tray launcher's own
+`%LOCALAPPDATA%\FeeSyncer\logs\tray-launcher.log` is separate and is deleted
+when it passes 256 KB.
 
 ## Upgrades
 
