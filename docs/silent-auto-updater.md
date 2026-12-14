@@ -58,7 +58,7 @@ It registers the `FeeSyncer.Updater` service (Servy, `sc.exe` fallback) and crea
   "maintenanceWindow": "01:00-05:00",
   "maxPendingDays": 7,
   "immediateMaxWaitMinutes": 30,
-  "checkIntervalMinutes": 360,
+  "checkIntervalMinutes": 180,
   "healthCheckMinutes": 5,
   "localSourcePath": null,
   "mirrorPublishPath": null,

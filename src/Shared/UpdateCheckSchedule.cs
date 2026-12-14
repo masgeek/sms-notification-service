@@ -4,9 +4,9 @@ namespace FeeSyncer.Shared;
 
 public static class UpdateCheckSchedule
 {
-    public const string DefaultValue = "4h";
+    public const string DefaultValue = "3h";
 
-    public static TimeSpan DefaultInterval => TimeSpan.FromHours(4);
+    public static TimeSpan DefaultInterval => TimeSpan.FromHours(3);
 
     public static string Normalize(string? value) =>
         FeeProcessorInterval.Normalize(value, DefaultValue);

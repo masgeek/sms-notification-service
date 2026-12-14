@@ -6,9 +6,13 @@ All notable changes to this project are documented in this file.
 
 ### ✨ Features
 
-- **tray:** edit shared log rotation settings (incl. max files and total size) in Settings (da1e406)
-- **logging:** add MaxFileCount to cap how many rolled log files are kept per process (e98d121)
-- **logging:** global log rotation settings and total size cap for all services (a22d1df)
+- **updates:** default update checks to every 3 hours (28d7a54)
+- **tray:**
+  - set the Updater service check interval from Settings (701964b)
+  - edit shared log rotation settings (incl. max files and total size) in Settings (da1e406)
+- **logging:**
+  - add MaxFileCount to cap how many rolled log files are kept per process (e98d121)
+  - global log rotation settings and total size cap for all services (a22d1df)
 
 ## [5.3.0] - 2026-12-13
 
@@ -21,16 +25,6 @@ All notable changes to this project are documented in this file.
 ### ✨ Features
 
 - **tray:** show progress and results in the Automatic Updates window (f6b9fac)
-- **installer:** install the Tray launcher and point shortcuts at it (d142bda)
-- **updater:** update the Tray independently, with a launcher that falls back (b843976)
-
-### 🐛 Bug fixes
-
-- **tray:** retry notification icon registration with a per-version id (b822829)
-
-### 📝 Documentation
-
-- describe the independent Tray update track (80449b7)
 
 ## [5.1.0] - 2026-12-13
 
@@ -42,29 +36,37 @@ All notable changes to this project are documented in this file.
 
 ### ✨ Features
 
-- **updater:** alerts, release notes, delta payloads, LAN source and status in the heartbeat (048874d)
-- **updater:** mandatory CI signing, versioned installer layout, smoke test (e218b85)
+- **installer:** install the Tray launcher and point shortcuts at it (d142bda)
+- **updater:** update the Tray independently, with a launcher that falls back (b843976)
+- **updater:**
+  - alerts, release notes, delta payloads, LAN source and status in the heartbeat (048874d)
+  - payload zips, per-flavor payloads in the signed manifest, updater installer, install registry contract (df0466f)
+- **updater:**
+  - mandatory CI signing, versioned installer layout, smoke test (e218b85)
+  - versioned layout, apply scheduler, apply/rollback orchestrator, settings and state (a5ff42e)
 - **updater:** Debug-only dev switches, local test bench script and walkthrough (c1dc2e0)
 - **tray:** Automatic Updates window (status, check, update now, pause) (afb76d8)
-- **updater:** payload zips, per-flavor payloads in the signed manifest, updater installer, install registry contract (df0466f)
-- **updater:** FeeSyncer.Updater service project, control pipe, worker loop (f4bdea9)
+- **updater:**
+  - FeeSyncer.Updater service project, control pipe, worker loop (f4bdea9)
+  - signed manifest v2, update policy, service restarter, busy status pipe (6fcb2d2)
 - **updater:** check-and-stage engine with signature, size and hash verification (bc5fec0)
-- **updater:** versioned layout, apply scheduler, apply/rollback orchestrator, settings and state (a5ff42e)
 - **agent:** publish busy status for sync jobs, payments and fee-processor deploys (018f78a)
-- **updater:** signed manifest v2, update policy, service restarter, busy status pipe (6fcb2d2)
 
 ### 🐛 Bug fixes
 
-- **release:** publish as draft, verify assets, then flag final (ec10d35)
-- **release:** check out manifest scripts in the publish job (54bf4bd)
+- **tray:** retry notification icon registration with a per-version id (b822829)
+- **release:**
+  - publish as draft, verify assets, then flag final (ec10d35)
+  - check out manifest scripts in the publish job (54bf4bd)
 - **updater:** harden apply/rollback recovery, pipes and state directory after review (51da091)
 - **sms:** treat 401/403 as retryable so an expired token doesn't cancel notifications (b09bccc)
-- **sms:** no hot re-register on Subscribe events, continue batch after a failed notification, lock listener start/stop (486f4ea)
+- **sms:**
+  - no hot re-register on Subscribe events, continue batch after a failed notification, lock listener start/stop (486f4ea)
+  - retry on 429, harden status update, listener startup and shutdown (5139ff1)
 - **agent:** wait out long update intervals, swallow shutdown cancellation in retry delays, use AbsoluteUri (ea01f29)
 - **tray:** dispose replaced tray icons; only treat missing service as stopped (4e96e05)
 - **tray,ci:** graceful service stop, no notification spam, GDI leak, release script injection, silent uninstall keeps config (b6ecaa8)
 - **agent:** keep polling after auth errors, fix backoff, tolerate renewal blips, guard MQTT token and delays (b5b542c)
-- **sms:** retry on 429, harden status update, listener startup and shutdown (5139ff1)
 - **deps:** align Dapper and Microsoft.Extensions.Http versions so restore succeeds (52a9fa0)
 
 ### 🔒 Security
@@ -77,8 +79,8 @@ All notable changes to this project are documented in this file.
 
 ### 📝 Documentation
 
+- describe the independent Tray update track (80449b7)
 - refresh documentation for review fixes, signed releases and updater (34437b1)
-- **changelog:** add CHANGELOG.md with project release history (1433b0e)
 - **updater:** operations guide; harden manifest download and control pipe limits (74d7255)
 - add ApplyMode setting with Immediate as default to updater plan (ee9b6a2)
 - add silent auto-updater implementation plan (0eb9bc4)
@@ -254,14 +256,19 @@ All notable changes to this project are documented in this file.
 ### ✨ Features
 
 - **updater:** fall back to GitHub releases (1f18a8d)
-- **installer:** support tray-driven self-updates (c305d74)
+- **installer:**
+  - support tray-driven self-updates (c305d74)
+  - add Tray directory support for installation (a4fdf69)
 - **updater:** add verified tray self-update (b0d206e)
-- **tray:** improve control panel diagnostics (91bf565)
+- **tray:**
+  - improve control panel diagnostics (91bf565)
+  - add comprehensive file logging for crash diagnostics (21f26d6)
 - **updater:** add public S3 release channel (44f9caa)
 - **tray:** add about dialog and refresh documentation (3b48d62)
 - **server:** read port from environment (2e4d32e)
-- **tray:** support console runs and environment settings (0dc5c30)
-- **tray:** add console monitor launch option (a7963bd)
+- **tray:**
+  - support console runs and environment settings (0dc5c30)
+  - add console monitor launch option (a7963bd)
 - **agent:** configure WSS environments and diagnostics (db892fe)
 - **tray:** add agent connectivity tests and token controls (4a95cd8)
 - unify configuration and improve updater UX (90dfb6c)
@@ -271,38 +278,39 @@ All notable changes to this project are documented in this file.
 - **installer:** automate school agent enrollment (1de4adf)
 - **agent:** add LeaseRenewalSeconds to AgentOptions (b90410e)
 - **agent:** renew long-running job leases (af09b9b)
-- **agent:** add MQTT wake-up and health metrics (0eb5c4a)
+- **agent:**
+  - add MQTT wake-up and health metrics (0eb5c4a)
+  - add MQTT wake-up subscription (315e333)
 - **tunnel:** forward HTTP requests through school tunnels (d0424da)
 - **tunnel:** add relay and client skeleton (9dffc44)
 - **agent:** map snapshot fields from school API (a7b54ca)
 - **contracts:** add new properties to record types (b2fd1b9)
-- **agent:** add MQTT wake-up subscription (315e333)
 - **agent:** add embedded school integration worker (d78f38f)
-- **installer:** add console monitor app alongside tray app (0b5cf05)
+- **installer:**
+  - add console monitor app alongside tray app (0b5cf05)
+  - add option to start tray app after installation (3fb80ed)
+  - add optional tray app installation (9c169b0)
 - add console monitor app and extract shared components (cf9f084)
-- **tray:** add comprehensive file logging for crash diagnostics (21f26d6)
 - **installer:** add framework-dependent installer (79cb927)
 - **build:** add publish-framework.ps1 for non self-contained builds (eeaf8a0)
-- **installer:** add option to start tray app after installation (3fb80ed)
 - **shared:** extract common utilities to shared project (39bc14c)
 - **installer:** grant Users group full control in icacls permissions (bc220e7)
 - **tray:** add system tray management app scaffold (fe51729)
-- **installer:** add Tray directory support for installation (a4fdf69)
-- **installer:** add optional tray app installation (9c169b0)
 - add WPF tray app for SmsNotificationService (324f06c)
 - **config:** enhance config path resolution logic (061edc7)
 - add PowerShell script for .NET project publishing (6df891a)
-- add Test Connection button directly on DB page (7af53f4)
-- add Test Connection button to wizard (56f45c4)
+- add Test Connection button directly on DB page (7af53f4, 56f45c4)
 - add DB connectivity check in installer (a4cc3a1)
 - log API error responses to description column (78cf8a3)
-- **workflow:** enhance release PR generation with detailed notes (419d968)
-- **workflow:** add label creation step for automated release PR (aa5709a)
-- **workflow:** add Create Release PR workflow (d992258)
+- **workflow:**
+  - enhance release PR generation with detailed notes (419d968)
+  - add label creation step for automated release PR (aa5709a)
+  - add Create Release PR workflow (d992258)
 - **tests:** enhance code formatting check for clarity (80573cf)
-- **tests:** refactor installer script validation process (37df3d7)
-- **tests:** add dummy publish folder for installer validation (a0104af)
-- **tests:** replace inline installer script validation with action (089b877)
+- **tests:**
+  - refactor installer script validation process (37df3d7)
+  - add dummy publish folder for installer validation (a0104af)
+  - replace inline installer script validation with action (089b877)
 - relax pending query to pick up re-queued notifications, add ResetNotificationAsync (da77d83)
 - add log config values to installer JSON output (dcafa45)
 - configurable log retention days and max file size with rotation (25fd824)
@@ -314,36 +322,39 @@ All notable changes to this project are documented in this file.
 - add 10s connection timeout to database connectivity check (a7150b7)
 - add file logging to ProgramData logs directory with daily rotation (38d5f27)
 - detect existing config on install and prompt to keep or update (5a72e6c)
-- production-ready Inno Setup installer with upgrade support, config wizard, NTFS permissions, service recovery (ccb5ed0)
-- add Inno Setup installer with wizard pages for config (de5d092)
+- production-ready Inno Setup installer with upgrade support, config wizard, NTFS permissions, service recovery (ccb5ed0, de5d092)
 
 ### 🐛 Bug fixes
 
 - **tray:** avoid missing about window icon (22d11e0)
 - **agent:** isolate startup checks and honor git path (7b9da05)
 - **tray:** resolve agent service executable path (745bdea)
-- **ci:** correct release workflow indentation (0134f08)
-- **ci:** correct workflow step indentation (5d57805)
+- **ci:** correct release workflow indentation (0134f08, 5d57805)
 - **agent:** report runtime version in heartbeat (6d4c69a)
 - **agent:** improve snapshot upload diagnostics (39a5bb9)
-- **agent:** select development settings on run (c6fc03f)
-- **agent:** load settings from agent directory (47e56e3)
+- **agent:**
+  - select development settings on run (c6fc03f)
+  - load settings from agent directory (47e56e3)
 - **tray:** disable efficiency mode on ForceCreate for Server 2016 compatibility (c514ea5)
-- **ci:** update verify artifacts step to list separate zips (b7014e5)
-- **ci:** separate zip per component to avoid duplicate filename clashes (bcf8e53)
-- **ci:** copy each installer explicitly instead of relying on bash glob (b15c02e)
-- **ci:** use single glob for installer upload and add ISCC error handling (873a785)
-- **ci:** include framework installer in upload-artifact path (6ca1f75)
-- **config:** only read ProgramData config when environment is Production (3c878dc)
-- **config:** load ProgramData config before app directory settings (1a338de)
-- **shared:** build connection string without TrustServerCertificate spaces (2a9ec3c)
+- **ci:**
+  - update verify artifacts step to list separate zips (b7014e5)
+  - separate zip per component to avoid duplicate filename clashes (bcf8e53)
+- **ci:**
+  - copy each installer explicitly instead of relying on bash glob (b15c02e)
+  - use single glob for installer upload and add ISCC error handling (873a785)
+  - include framework installer in upload-artifact path (6ca1f75)
+- **config:**
+  - only read ProgramData config when environment is Production (3c878dc)
+  - load ProgramData config before app directory settings (1a338de)
+- **shared:**
+  - build connection string without TrustServerCertificate spaces (2a9ec3c)
+  - add TrustServerCertificate to BuildConnectionString (e6eec5c)
+  - read connection string from SmsService.ConnectionString (d39808d)
 - **ci:** merge tray into publish subfolder before zipping (c0f8acf)
 - **config:** load all config sources and log each one found (4526d62)
 - **tray:** remove Encrypt dropdown, always use TrustServerCertificate (a81a3cc)
-- **shared:** add TrustServerCertificate to BuildConnectionString (e6eec5c)
 - **installer:** kill tray app process before uninstalling (f961cdf)
 - **tray:** include Bearer token in API connection test (4c2daf5)
-- **shared:** read connection string from SmsService.ConnectionString (d39808d)
 - **tray:** replace token PasswordBox with TextBox for reliable toggle (f73308d)
 - **tray:** parse all config fields from SmsService section (b616dbb)
 - **installer:** exclude appsettings.Development.json from bundle (21605f1)
@@ -357,8 +368,7 @@ All notable changes to this project are documented in this file.
 - move DB connection test to after API settings page (fa6caea)
 - ensure installer requests UAC elevation (4ec8bfe)
 - reduce log rotation checks and warn on missing Encrypt=True (d91b9b4)
-- medium priority code quality improvements (5c6c69c)
-- minor code quality improvements (087deba)
+- medium priority code quality improvements (5c6c69c, 087deba)
 - replace Thread.Sleep with Task.Delay and fix async blocking (8b0e0d2)
 - escape installer values and restrict config permissions (8497a97)
 - move config validation before host build and add bounds checks (0fa3def)
@@ -407,8 +417,7 @@ All notable changes to this project are documented in this file.
 - add installer README with build and modular structure guide (0a18239)
 - update checklist for DB connectivity check (0506822)
 - mark all LOW priority items as completed (4f89ea1)
-- update fix checklist with completed medium items (efd133a)
-- update fix checklist with completed items (1913020)
+- update fix checklist with completed medium items (efd133a, 1913020)
 - add codebase audit fix checklist (07bd3bb)
 - add SmartScreen bypass instructions and description column (b54a938)
 - add detailed plan for WPF tray companion app (6d10397)
@@ -431,14 +440,12 @@ All notable changes to this project are documented in this file.
 - 📝chore(session-context): add session context documentation (249e779)
 - 📝chore(.gitignore): add Thumbs.db and *.trx to ignore list (9c0478f)
 - 📝chore(tests): add test results file for SmsNotificationService.Tests (2149eec)
-- CodeRabbit Generated Unit Tests: Generate Unit Tests for PR Changes (60c9b99)
-- 📝 CodeRabbit Chat: Add Generated Unit Tests for PR Changes (151c055)
+- CodeRabbit Generated Unit Tests: Generate Unit Tests for PR Changes (60c9b99, 151c055)
 - 🔧fix(workflow): increase wait interval for check completion (c51fe54)
 - 🔧fix(workflow): comment out pull_request paths-ignore section (6102d02)
-- 🔧fix(workflow): revert push trigger and restore workflow_run for Tests (6b01c67)
+- 🔧fix(workflow): revert push trigger and restore workflow_run for Tests (6b01c67, 9427400)
 - Remove unused SQL and ServiceController dependencies (1528a4e)
 - Refactor NotificationRepository and SQL update logic (6ce6172)
-- 🔧fix(workflow): restore workflow_run for Tests and remove push trigger (9427400)
 - ✨feat(packages): add new dependencies for net10.0/win-x64 (c8459d1)
 - 🧹fix(.gitignore): update patterns for publish directories (dab1e92)
 - Add SqlClient & ServiceController deps for net10.0/win-x64 (0cd1ce1)
@@ -459,23 +466,18 @@ All notable changes to this project are documented in this file.
 - Add multi-database migration guide for portability (6afb501)
 - Enhance config loading and logging for production (64e854b)
 - Update installer metadata and publisher information (2942c38)
-- Update release workflow: use v5 and fix artifact paths (8311f7b)
+- Update release workflow: artifact handling improvements (8311f7b, 842e503)
 - Copy installer exe to root and update artifact paths (003bf03)
-- Refactor version handling in release workflow (205b1ec)
+- Improve version handling and debug steps in release workflow (205b1ec, 663b0aa, 9c2da7f, 70296f0)
 - Improve VERSION resolution logic in release.yml (134c934)
 - Replace dotnet clean with rm -rf in release workflow (3db066a)
-- Update VERSION resolution in release workflow (663b0aa)
-- Improve version handling and debug steps in release workflow (9c2da7f)
 - Add --version flag to display app version and exit (6e76be1)
 - Add version verification step to release workflow (0bc8c68)
 - Add debug outputs for versioning and installer steps (151f3bc)
-- Update version handling in release workflow (70296f0)
-- Update release workflow: artifact handling improvements (842e503)
 - Update DefaultGroupName to use {#MyAppName} in installer (0a084d2)
-- Update release workflow triggers for develop branch (f2f1f04)
+- Update release workflow to trigger on develop branch (f2f1f04, a242070)
 - Refactor release workflow into tag, build, release jobs (90c3997)
 - Update OutputDir path in installer.iss (87b4895)
-- Update release workflow to trigger on develop branch (a242070)
 - Remove CI workflow and simplify release process (53afcda)
 - Update installer build step to use PowerShell on Windows (7a92f93)
 - Downgrade GitHub Actions to v4 in CI workflows (e08e85d)
