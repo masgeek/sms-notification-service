@@ -6,6 +6,7 @@ All notable changes to this project are documented in this file.
 
 ### ✨ Features
 
+- **updates:** default update checks to every 3 hours (28d7a54)
 - **tray:** set the Updater service check interval from Settings (701964b)
 - **tray:** edit shared log rotation settings (incl. max files and total size) in Settings (da1e406)
 - **logging:** add MaxFileCount to cap how many rolled log files are kept per process (e98d121)
@@ -13,6 +14,7 @@ All notable changes to this project are documented in this file.
 
 ### 📝 Documentation
 
+- **changelog:** update changelog with new tray feature and reorganize entries (ce4c1e8)
 - **changelog:** update changelog with recent features, fixes and docs (86b3655)
 
 ## [5.3.0] - 2026-12-13
