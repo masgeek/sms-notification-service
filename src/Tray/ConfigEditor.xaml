@@ -148,6 +148,7 @@
                                         <Grid.RowDefinitions>
                                             <RowDefinition Height="Auto"/>
                                             <RowDefinition Height="Auto"/>
+                                            <RowDefinition Height="Auto"/>
                                         </Grid.RowDefinitions>
                                         <TextBlock Grid.Row="0" Text="Startup:" VerticalAlignment="Center"/>
                                         <CheckBox Grid.Row="0" Grid.Column="1" x:Name="TrayStartMinimizedBox" Content="Start minimized to system tray" Margin="0,5"/>
@@ -164,7 +165,21 @@
                                             <ComboBoxItem Content="2d"/>
                                             <ComboBoxItem Content="7d"/>
                                         </ComboBox>
+                                        <TextBlock Grid.Row="2" Text="Updater service checks every:" VerticalAlignment="Center"/>
+                                        <ComboBox Grid.Row="2" Grid.Column="1" x:Name="UpdaterCheckIntervalBox" SelectedValuePath="Content" Margin="0,2" ToolTip="How often the Automatic Updates service looks for a new release. Saved to updatersettings.json; takes effect at its next cycle.">
+                                            <ComboBoxItem Content="15m"/>
+                                            <ComboBoxItem Content="30m"/>
+                                            <ComboBoxItem Content="1h"/>
+                                            <ComboBoxItem Content="2h"/>
+                                            <ComboBoxItem Content="4h"/>
+                                            <ComboBoxItem Content="6h"/>
+                                            <ComboBoxItem Content="12h"/>
+                                            <ComboBoxItem Content="24h"/>
+                                            <ComboBoxItem Content="2d"/>
+                                            <ComboBoxItem Content="7d"/>
+                                        </ComboBox>
                                     </Grid>
+                                    <TextBlock x:Name="UpdaterCheckIntervalNote" TextWrapping="Wrap" Foreground="Gray" Margin="0,8,0,0"/>
                                 </StackPanel>
                             </GroupBox>
                         </StackPanel>

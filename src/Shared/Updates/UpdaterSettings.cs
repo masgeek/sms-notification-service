@@ -1,4 +1,5 @@
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using System.Text.Json.Serialization;
 
 namespace FeeSyncer.Shared;
@@ -43,6 +44,29 @@ public sealed class UpdaterSettings
 
     public MaintenanceWindow Window =>
         Shared.MaintenanceWindow.TryParse(MaintenanceWindow, out var window) ? window : Shared.MaintenanceWindow.Default;
+
+    public const int MinCheckIntervalMinutes = 5;
+    public const int MaxCheckIntervalMinutes = 7 * 24 * 60;
+
+    public static string DefaultPath() => Path.Combine(ConfigPathResolver.GetProgramDataDir(), "updatersettings.json");
+
+    /// <summary>
+    /// Changes only <c>checkIntervalMinutes</c> in an existing settings file and keeps every other value.
+    /// Throws if the file is missing or cannot be parsed, so a policy file is never overwritten blindly.
+    /// </summary>
+    public static void SaveCheckInterval(string path, int minutes)
+    {
+        var root = JsonNode.Parse(
+            File.ReadAllText(path),
+            documentOptions: new JsonDocumentOptions { CommentHandling = JsonCommentHandling.Skip, AllowTrailingCommas = true }) as JsonObject
+            ?? throw new JsonException($"{path} does not hold a JSON object.");
+
+        var key = root.Select(property => property.Key).FirstOrDefault(name => string.Equals(name, "checkIntervalMinutes", StringComparison.OrdinalIgnoreCase))
+            ?? "checkIntervalMinutes";
+        root[key] = Math.Clamp(minutes, MinCheckIntervalMinutes, MaxCheckIntervalMinutes);
+
+        File.WriteAllText(path, root.ToJsonString(new JsonSerializerOptions { WriteIndented = true }));
+    }
 
     public static UpdaterSettings Load(string path)
     {
