@@ -41,6 +41,7 @@ public partial class ConfigEditor : UserControl
             LoadSmsDefaults();
             LoadTrayDefaults();
             LoadLogRotation();
+            LoadUpdaterCheckInterval();
             var configPath = ConfigPathResolver.FindConfigFile();
             if (!File.Exists(configPath))
             {
@@ -180,6 +181,63 @@ public partial class ConfigEditor : UserControl
         PollIntervalBox.Text = "30";
         ShowLogRotation(new LogSettings());
         LogLevelBox.SelectedValue = "Information";
+    }
+
+    private void LoadUpdaterCheckInterval()
+    {
+        var path = UpdaterSettings.DefaultPath();
+        if (!File.Exists(path))
+        {
+            UpdaterCheckIntervalBox.IsEnabled = false;
+            UpdaterCheckIntervalBox.SelectedItem = null;
+            UpdaterCheckIntervalNote.Text = "The Automatic Updates service is not installed on this machine, so there is nothing to configure.";
+            return;
+        }
+
+        UpdaterCheckIntervalBox.IsEnabled = true;
+        var minutes = Math.Clamp(
+            UpdaterSettings.Load(path).CheckIntervalMinutes,
+            UpdaterSettings.MinCheckIntervalMinutes,
+            UpdaterSettings.MaxCheckIntervalMinutes);
+        var interval = TimeSpan.FromMinutes(minutes);
+
+        var match = UpdaterCheckIntervalBox.Items.OfType<ComboBoxItem>()
+            .FirstOrDefault(item => FeeProcessorInterval.TryParse(item.Content?.ToString(), out var option) && option == interval);
+        if (match is null)
+        {
+            // A value set by hand in the file that is not one of the presets: show it rather than hide it.
+            match = new ComboBoxItem { Content = FeeProcessorInterval.Format(interval) };
+            UpdaterCheckIntervalBox.Items.Add(match);
+        }
+
+        UpdaterCheckIntervalBox.SelectedItem = match;
+        UpdaterCheckIntervalNote.Text = $"Edits {path}. Other update policy (channel, apply mode, window) is not changed here.";
+    }
+
+    private void SaveUpdaterCheckInterval()
+    {
+        if (!UpdaterCheckIntervalBox.IsEnabled ||
+            !FeeProcessorInterval.TryParse(UpdaterCheckIntervalBox.SelectedValue?.ToString(), out var interval))
+            return;
+
+        var path = UpdaterSettings.DefaultPath();
+        var minutes = (int)Math.Clamp(interval.TotalMinutes, UpdaterSettings.MinCheckIntervalMinutes, UpdaterSettings.MaxCheckIntervalMinutes);
+        if (UpdaterSettings.Load(path).CheckIntervalMinutes == minutes)
+            return;
+
+        try
+        {
+            UpdaterSettings.SaveCheckInterval(path, minutes);
+        }
+        catch (Exception ex) when (ex is UnauthorizedAccessException or IOException or JsonException)
+        {
+            MessageBox.Show(
+                $"The Automatic Updates check interval was not saved: {ex.Message}{Environment.NewLine}{Environment.NewLine}" +
+                "The other settings were saved. Run the tray as an administrator to change this one.",
+                "Updater setting not saved",
+                MessageBoxButton.OK,
+                MessageBoxImage.Warning);
+        }
     }
 
     private void LoadLogRotation()
@@ -985,6 +1043,7 @@ public partial class ConfigEditor : UserControl
             var output = JsonSerializer.Serialize(mutable, new JsonSerializerOptions { WriteIndented = true });
             await File.WriteAllTextAsync(configPath, output);
             LogSettings.SaveGlobal(ReadLogRotation());
+            SaveUpdaterCheckInterval();
             await SaveAgentConfigAsync(string.Empty);
             _updater.SetCheckInterval(UpdateCheckSchedule.ParseOrDefault(UpdateCheckIntervalBox.SelectedValue?.ToString()));
 

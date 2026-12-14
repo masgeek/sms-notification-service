@@ -206,7 +206,7 @@ The tray enrollment client validates `enroll_...`, posts to the central endpoint
 requires an `fsk_...` response token, saves it, and restarts the Agent.
 
 The update checker polls the public S3 manifest at startup and then uses the
-configurable `Tray:UpdateCheckInterval` schedule, which defaults to four hours.
+configurable `Tray:UpdateCheckInterval` schedule, which defaults to three hours.
 Each manifest must carry a valid detached `latest.json.sig`, checked against the
 key pinned in `UpdateSigningKeys.PinnedPublicKeys`; the GitHub release manifest
 is the fallback. Manual checks are available from both the Control Panel and

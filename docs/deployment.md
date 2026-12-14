@@ -236,7 +236,11 @@ uses the versioned layout adds the optional `FeeSyncer.Updater` service
 `versions\`, applies it only while both services report idle, and rolls back by
 flipping `current` if the health check fails. Settings live in
 `C:\ProgramData\Munywele\FeeSyncer\updatersettings.json`. The tray's
-**Automatic Updates** window shows its status. Read
+**Automatic Updates** window shows its status, and **Settings > SMS Service > Tray
+behavior** sets both check intervals: how often the tray checks, and how often the
+Updater service checks (`checkIntervalMinutes`, default 3 hours). The Updater setting
+is only enabled when `updatersettings.json` exists, and saving it changes nothing else
+in that file. Read
 [Silent Auto-Updater](silent-auto-updater.md) for what is shipped and what is
 still planned before enabling it on production machines.
 
