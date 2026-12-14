@@ -153,11 +153,12 @@
                                         <TextBlock Grid.Row="0" Text="Startup:" VerticalAlignment="Center"/>
                                         <CheckBox Grid.Row="0" Grid.Column="1" x:Name="TrayStartMinimizedBox" Content="Start minimized to system tray" Margin="0,5"/>
                                         <TextBlock Grid.Row="1" Text="Update check interval:" VerticalAlignment="Center"/>
-                                        <ComboBox Grid.Row="1" Grid.Column="1" x:Name="UpdateCheckIntervalBox" SelectedValuePath="Content" SelectedValue="4h" Margin="0,2">
+                                        <ComboBox Grid.Row="1" Grid.Column="1" x:Name="UpdateCheckIntervalBox" SelectedValuePath="Content" SelectedValue="3h" Margin="0,2">
                                             <ComboBoxItem Content="15m"/>
                                             <ComboBoxItem Content="30m"/>
                                             <ComboBoxItem Content="1h"/>
                                             <ComboBoxItem Content="2h"/>
+                                            <ComboBoxItem Content="3h"/>
                                             <ComboBoxItem Content="4h"/>
                                             <ComboBoxItem Content="6h"/>
                                             <ComboBoxItem Content="12h"/>
@@ -171,6 +172,7 @@
                                             <ComboBoxItem Content="30m"/>
                                             <ComboBoxItem Content="1h"/>
                                             <ComboBoxItem Content="2h"/>
+                                            <ComboBoxItem Content="3h"/>
                                             <ComboBoxItem Content="4h"/>
                                             <ComboBoxItem Content="6h"/>
                                             <ComboBoxItem Content="12h"/>

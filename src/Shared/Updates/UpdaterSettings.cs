@@ -28,7 +28,7 @@ public sealed class UpdaterSettings
     public string MaintenanceWindow { get; set; } = "01:00-05:00";
     public int MaxPendingDays { get; set; } = 7;
     public int ImmediateMaxWaitMinutes { get; set; } = 30;
-    public int CheckIntervalMinutes { get; set; } = 360;
+    public int CheckIntervalMinutes { get; set; } = 180;
     public int HealthCheckMinutes { get; set; } = 5;
     /// <summary>Folder (local, USB or UNC share) holding latest.json, latest.json.sig and payload zips; used before the internet.</summary>
     public string? LocalSourcePath { get; set; }
