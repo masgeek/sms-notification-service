@@ -6,9 +6,14 @@ All notable changes to this project are documented in this file.
 
 ### ✨ Features
 
+- **tray:** set the Updater service check interval from Settings (701964b)
 - **tray:** edit shared log rotation settings (incl. max files and total size) in Settings (da1e406)
 - **logging:** add MaxFileCount to cap how many rolled log files are kept per process (e98d121)
 - **logging:** global log rotation settings and total size cap for all services (a22d1df)
+
+### 📝 Documentation
+
+- **changelog:** update changelog with recent features, fixes and docs (86b3655)
 
 ## [5.3.0] - 2026-12-13
 
@@ -21,16 +26,6 @@ All notable changes to this project are documented in this file.
 ### ✨ Features
 
 - **tray:** show progress and results in the Automatic Updates window (f6b9fac)
-- **installer:** install the Tray launcher and point shortcuts at it (d142bda)
-- **updater:** update the Tray independently, with a launcher that falls back (b843976)
-
-### 🐛 Bug fixes
-
-- **tray:** retry notification icon registration with a per-version id (b822829)
-
-### 📝 Documentation
-
-- describe the independent Tray update track (80449b7)
 
 ## [5.1.0] - 2026-12-13
 
@@ -42,6 +37,8 @@ All notable changes to this project are documented in this file.
 
 ### ✨ Features
 
+- **installer:** install the Tray launcher and point shortcuts at it (d142bda)
+- **updater:** update the Tray independently, with a launcher that falls back (b843976)
 - **updater:** alerts, release notes, delta payloads, LAN source and status in the heartbeat (048874d)
 - **updater:** mandatory CI signing, versioned installer layout, smoke test (e218b85)
 - **updater:** Debug-only dev switches, local test bench script and walkthrough (c1dc2e0)
@@ -55,6 +52,7 @@ All notable changes to this project are documented in this file.
 
 ### 🐛 Bug fixes
 
+- **tray:** retry notification icon registration with a per-version id (b822829)
 - **release:** publish as draft, verify assets, then flag final (ec10d35)
 - **release:** check out manifest scripts in the publish job (54bf4bd)
 - **updater:** harden apply/rollback recovery, pipes and state directory after review (51da091)
@@ -77,6 +75,7 @@ All notable changes to this project are documented in this file.
 
 ### 📝 Documentation
 
+- describe the independent Tray update track (80449b7)
 - refresh documentation for review fixes, signed releases and updater (34437b1)
 - **changelog:** add CHANGELOG.md with project release history (1433b0e)
 - **updater:** operations guide; harden manifest download and control pipe limits (74d7255)
