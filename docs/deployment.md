@@ -179,6 +179,10 @@ Rotation is configured once for all processes in
 `C:\ProgramData\Munywele\FeeSyncer\logsettings.json` (optional; defaults apply
 when it is missing). Changes take effect when a service restarts.
 
+The same values are editable in the Tray under **Settings > Logging > Log Rotation**;
+**Save All** writes `logsettings.json` and removes the older per-service retention and
+size keys so the shared values apply.
+
 ```json
 {
   "Log": {

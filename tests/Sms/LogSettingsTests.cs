@@ -159,6 +159,47 @@ public sealed class LogSettingsTests : IDisposable
     }
 
     [Fact]
+    public void Saved_settings_round_trip_through_the_global_file()
+    {
+        var path = Path.Combine(_dir, "nested", "logsettings.json");
+        var saved = new LogSettings
+        {
+            RetentionDays = 21,
+            MaxFileSizeMb = 40,
+            MaxFileCount = 90,
+            MaxTotalSizeMb = 1500,
+            RollingInterval = RollingInterval.Month,
+        };
+
+        LogSettings.SaveGlobal(saved, path);
+
+        LogSettings.LoadGlobal(path).Should().Be(saved);
+    }
+
+    [Fact]
+    public void Saving_keeps_other_content_and_normalizes_values()
+    {
+        var path = WriteGlobal("""{ "Other": { "Keep": true }, "Log": { "RetentionDays": 3 } }""");
+
+        LogSettings.SaveGlobal(new LogSettings { RetentionDays = 5000, MaxFileCount = -1 }, path);
+
+        File.ReadAllText(path).Should().Contain("Keep");
+        var loaded = LogSettings.LoadGlobal(path);
+        loaded.RetentionDays.Should().Be(365);
+        loaded.MaxFileCount.Should().Be(0);
+    }
+
+    [Fact]
+    public void Saving_replaces_an_unreadable_file()
+    {
+        var path = WriteGlobal("{ not json");
+
+        LogSettings.SaveGlobal(new LogSettings { RetentionDays = 9 }, path);
+
+        LogSettings.LoadGlobal(path).RetentionDays.Should().Be(9);
+    }
+
+    [Fact]
     public void Unparseable_values_keep_the_previous_layer()
     {
         var file = WriteGlobal("""{ "Log": { "RetentionDays": 30 } }""");

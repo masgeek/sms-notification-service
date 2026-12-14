@@ -1,5 +1,6 @@
 using System.Globalization;
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using Serilog;
 
 namespace FeeSyncer.Shared.Logging;
@@ -78,6 +79,45 @@ public sealed record LogSettings
         }
 
         return settings.Normalize();
+    }
+
+    /// <summary>Path of the machine-wide settings file.</summary>
+    public static string GlobalFilePath() => Path.Combine(ConfigPathResolver.GetProgramDataDir(), FileName);
+
+    /// <summary>Defaults plus whatever the machine-wide file sets. Used by the Tray Settings screen.</summary>
+    public static LogSettings LoadGlobal(string? path = null) =>
+        Resolve(_ => null, globalFile: path ?? GlobalFilePath());
+
+    /// <summary>Writes the machine-wide file, keeping any other content it holds.</summary>
+    public static void SaveGlobal(LogSettings settings, string? path = null)
+    {
+        path ??= GlobalFilePath();
+        var normalized = settings.Normalize();
+
+        JsonObject root = new();
+        try
+        {
+            if (File.Exists(path) && JsonNode.Parse(File.ReadAllText(path)) is JsonObject existing)
+            {
+                root = existing;
+            }
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException)
+        {
+            // Replace an unreadable file rather than refuse to save.
+        }
+
+        root[SectionName] = new JsonObject
+        {
+            ["RetentionDays"] = normalized.RetentionDays,
+            ["MaxFileSizeMb"] = normalized.MaxFileSizeMb,
+            ["MaxFileCount"] = normalized.MaxFileCount,
+            ["MaxTotalSizeMb"] = normalized.MaxTotalSizeMb,
+            ["RollingInterval"] = normalized.RollingInterval.ToString(),
+        };
+
+        Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+        File.WriteAllText(path, root.ToJsonString(new JsonSerializerOptions { WriteIndented = true }));
     }
 
     /// <summary>Looks up settings through environment variables (<c>Log__RetentionDays</c>) for processes without a configuration system.</summary>
