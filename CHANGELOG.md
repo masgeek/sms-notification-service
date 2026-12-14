@@ -4,9 +4,35 @@ All notable changes to this project are documented in this file.
 
 ## [Unreleased]
 
-_No notable changes._
+### ✨ Features
 
-## [5.0.1] - 2026-12-13
+- **tray:** edit shared log rotation settings (incl. max files and total size) in Settings (da1e406)
+- **logging:** add MaxFileCount to cap how many rolled log files are kept per process (e98d121)
+- **logging:** global log rotation settings and total size cap for all services (a22d1df)
+
+## [5.3.0] - 2026-12-13
+
+### ✨ Features
+
+- **updater:** sync Add/Remove Programs version after payload swap (ca8cec9)
+
+## [5.2.0] - 2026-12-13
+
+### ✨ Features
+
+- **tray:** show progress and results in the Automatic Updates window (f6b9fac)
+- **installer:** install the Tray launcher and point shortcuts at it (d142bda)
+- **updater:** update the Tray independently, with a launcher that falls back (b843976)
+
+### 🐛 Bug fixes
+
+- **tray:** retry notification icon registration with a per-version id (b822829)
+
+### 📝 Documentation
+
+- describe the independent Tray update track (80449b7)
+
+## [5.1.0] - 2026-12-13
 
 ### ⚠️ BREAKING CHANGES
 
@@ -16,6 +42,7 @@ _No notable changes._
 
 ### ✨ Features
 
+- **updater:** alerts, release notes, delta payloads, LAN source and status in the heartbeat (048874d)
 - **updater:** mandatory CI signing, versioned installer layout, smoke test (e218b85)
 - **updater:** Debug-only dev switches, local test bench script and walkthrough (c1dc2e0)
 - **tray:** Automatic Updates window (status, check, update now, pause) (afb76d8)
@@ -50,6 +77,8 @@ _No notable changes._
 
 ### 📝 Documentation
 
+- refresh documentation for review fixes, signed releases and updater (34437b1)
+- **changelog:** add CHANGELOG.md with project release history (1433b0e)
 - **updater:** operations guide; harden manifest download and control pipe limits (74d7255)
 - add ApplyMode setting with Immediate as default to updater plan (ee9b6a2)
 - add silent auto-updater implementation plan (0eb9bc4)
@@ -218,30 +247,16 @@ _No notable changes._
 
 ## [2.1.0] - 2026-08-20
 
-### ✨ Features
-
-- **updater:** fall back to GitHub releases (1f18a8d)
-- **installer:** support tray-driven self-updates (c305d74)
-- **updater:** add verified tray self-update (b0d206e)
-- **tray:** improve control panel diagnostics (91bf565)
-
-### 📝 Documentation
-
-- document self-update release channels (284d204)
-- align public updater documentation (85b1e26)
-
-### 🛠️ Build
-
-- exclude local build output from projects (6919c23)
-
-## [2.0.0] - 2026-08-20
-
 ### ⚠️ BREAKING CHANGES
 
 - **tray:** add system tray management app scaffold — Adds SmsNotificationService.Tray project (WPF, net10.0-windows)
 
 ### ✨ Features
 
+- **updater:** fall back to GitHub releases (1f18a8d)
+- **installer:** support tray-driven self-updates (c305d74)
+- **updater:** add verified tray self-update (b0d206e)
+- **tray:** improve control panel diagnostics (91bf565)
 - **updater:** add public S3 release channel (44f9caa)
 - **tray:** add about dialog and refresh documentation (3b48d62)
 - **server:** read port from environment (2e4d32e)
@@ -383,6 +398,8 @@ _No notable changes._
 
 ### 📝 Documentation
 
+- document self-update release channels (284d204)
+- align public updater documentation (85b1e26)
 - mark all known issues as resolved in PROJECT_SUMMARY.md (33a0ca8)
 - add comprehensive project summary for agent handoff (fd43d75)
 - update documentation for shared project, config location, and both installer variants (c37c16a)
@@ -401,6 +418,7 @@ _No notable changes._
 
 ### 🛠️ Build
 
+- exclude local build output from projects (6919c23)
 - enable NuGet lock files for reproducible builds (24060d0)
 
 ### Other changes

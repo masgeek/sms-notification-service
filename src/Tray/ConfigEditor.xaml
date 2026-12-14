@@ -364,7 +364,7 @@
                         </GroupBox>
                         <GroupBox Header="Log Rotation" Margin="0,0,0,10" Padding="10">
                             <StackPanel>
-                                <TextBlock Style="{StaticResource TargetNote}" Text="Writes to appsettings.json (shared machine config)" ToolTip="C:\ProgramData\Munywele\FeeSyncer\appsettings.json"/>
+                                <TextBlock Style="{StaticResource TargetNote}" Text="Writes to logsettings.json (shared by SMS, Agent, Updater, tray and console)" ToolTip="C:\ProgramData\Munywele\FeeSyncer\logsettings.json"/>
                                 <Grid>
                                     <Grid.ColumnDefinitions>
                                         <ColumnDefinition Width="180"/>
@@ -373,12 +373,28 @@
                                     <Grid.RowDefinitions>
                                         <RowDefinition Height="Auto"/>
                                         <RowDefinition Height="Auto"/>
+                                        <RowDefinition Height="Auto"/>
+                                        <RowDefinition Height="Auto"/>
+                                        <RowDefinition Height="Auto"/>
                                     </Grid.RowDefinitions>
                                     <TextBlock Grid.Row="0" Text="Log retention (days):" VerticalAlignment="Center"/>
-                                    <TextBox Grid.Row="0" Grid.Column="1" x:Name="RetentionBox" Margin="0,2"/>
-                                    <TextBlock Grid.Row="1" Text="Max log size (MB):" VerticalAlignment="Center"/>
-                                    <TextBox Grid.Row="1" Grid.Column="1" x:Name="MaxSizeBox" Margin="0,2"/>
+                                    <TextBox Grid.Row="0" Grid.Column="1" x:Name="RetentionBox" Margin="0,2" ToolTip="Files older than this are deleted. 1-365."/>
+                                    <TextBlock Grid.Row="1" Text="Max log file size (MB):" VerticalAlignment="Center"/>
+                                    <TextBox Grid.Row="1" Grid.Column="1" x:Name="MaxSizeBox" Margin="0,2" ToolTip="A file rolls over to a new one at this size. 1-1024."/>
+                                    <TextBlock Grid.Row="2" Text="Max files kept:" VerticalAlignment="Center"/>
+                                    <TextBox Grid.Row="2" Grid.Column="1" x:Name="MaxFileCountBox" Margin="0,2" ToolTip="Most log files kept for each service; the oldest are deleted first. 0 means no limit."/>
+                                    <TextBlock Grid.Row="3" Text="Max total log size (MB):" VerticalAlignment="Center"/>
+                                    <TextBox Grid.Row="3" Grid.Column="1" x:Name="MaxTotalSizeBox" Margin="0,2" ToolTip="Cap for the whole log folder; the oldest files are deleted first. 0 means no limit."/>
+                                    <TextBlock Grid.Row="4" Text="New file every:" VerticalAlignment="Center"/>
+                                    <ComboBox Grid.Row="4" Grid.Column="1" x:Name="RollingIntervalBox" SelectedValuePath="Content" SelectedValue="Day" Margin="0,2">
+                                        <ComboBoxItem Content="Hour"/>
+                                        <ComboBoxItem Content="Day"/>
+                                        <ComboBoxItem Content="Month"/>
+                                        <ComboBoxItem Content="Year"/>
+                                        <ComboBoxItem Content="Infinite"/>
+                                    </ComboBox>
                                 </Grid>
+                                <TextBlock Text="Applies to every FeeSyncer service after it restarts. Saving moves any older per-service retention and size values into this shared setting." TextWrapping="Wrap" Foreground="Gray" Margin="0,10,0,0"/>
                             </StackPanel>
                         </GroupBox>
                         <GroupBox Header="Log destinations" Padding="10">
