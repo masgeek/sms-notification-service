@@ -13,15 +13,13 @@ var configurationReport = AgentConfiguration.Configure(
     ConfigPathResolver.GetMachineConfigFile(),
     ConfigPathResolver.GetMachineAgentConfigFile(),
     args);
-var logRetentionDays = Math.Clamp(builder.Configuration.GetValue("Agent:LogRetentionDays", 7), 1, 365);
-var maxLogFileSizeMb = Math.Clamp(builder.Configuration.GetValue("Agent:MaxLogFileSizeMb", 10L), 1, 1024);
+var logSettings = LogSettings.Resolve(key => builder.Configuration[key], "Agent");
 SerilogLogging.Configure(
     builder.Logging,
     "Agent",
     builder.Environment.EnvironmentName,
     ConfigPathResolver.GetLogDir(),
-    logRetentionDays,
-    maxLogFileSizeMb,
+    logSettings,
     SerilogLogging.GetMinimumLevel(builder.Configuration["Logging:LogLevel:Default"]));
 
 builder.Services.AddWindowsService(options =>

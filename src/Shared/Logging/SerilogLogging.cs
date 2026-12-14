@@ -9,6 +9,8 @@ namespace FeeSyncer.Shared.Logging;
 
 public static class SerilogLogging
 {
+    private static Timer? _capTimer;
+
     public static Serilog.ILogger Configure(
         ILoggingBuilder logging,
         string application,
@@ -17,14 +19,30 @@ public static class SerilogLogging
         int retentionDays,
         long maxFileSizeMb,
         LogLevel minimumLevel = LogLevel.Information,
+        bool writeToConsole = true) =>
+        Configure(
+            logging,
+            application,
+            environment,
+            logDirectory,
+            new LogSettings { RetentionDays = retentionDays, MaxFileSizeMb = maxFileSizeMb },
+            minimumLevel,
+            writeToConsole);
+
+    public static Serilog.ILogger Configure(
+        ILoggingBuilder logging,
+        string application,
+        string environment,
+        string logDirectory,
+        LogSettings settings,
+        LogLevel minimumLevel = LogLevel.Information,
         bool writeToConsole = true)
     {
         var logger = CreateLogger(
             application,
             environment,
             logDirectory,
-            retentionDays,
-            maxFileSizeMb,
+            settings,
             minimumLevel,
             writeToConsole);
 
@@ -41,9 +59,26 @@ public static class SerilogLogging
         int retentionDays,
         long maxFileSizeMb,
         LogLevel minimumLevel = LogLevel.Information,
+        bool writeToConsole = false) =>
+        CreateLogger(
+            application,
+            environment,
+            logDirectory,
+            new LogSettings { RetentionDays = retentionDays, MaxFileSizeMb = maxFileSizeMb },
+            minimumLevel,
+            writeToConsole);
+
+    public static Serilog.ILogger CreateLogger(
+        string application,
+        string environment,
+        string logDirectory,
+        LogSettings settings,
+        LogLevel minimumLevel = LogLevel.Information,
         bool writeToConsole = false)
     {
+        settings = settings.Normalize();
         Directory.CreateDirectory(logDirectory);
+        StartSizeCap(logDirectory, settings.MaxTotalSizeMb);
         var formatter = new CompactJsonFormatter();
         var configuration = new LoggerConfiguration()
             .MinimumLevel.Is(ToSerilogLevel(minimumLevel))
@@ -53,11 +88,11 @@ public static class SerilogLogging
             .WriteTo.File(
                 formatter,
                 Path.Combine(logDirectory, $"{application}-.json"),
-                rollingInterval: RollingInterval.Day,
-                fileSizeLimitBytes: Math.Clamp(maxFileSizeMb, 1, 1024) * 1024 * 1024,
+                rollingInterval: settings.RollingInterval,
+                fileSizeLimitBytes: settings.MaxFileSizeMb * 1024 * 1024,
                 rollOnFileSizeLimit: true,
                 retainedFileCountLimit: null,
-                retainedFileTimeLimit: TimeSpan.FromDays(Math.Clamp(retentionDays, 1, 365)),
+                retainedFileTimeLimit: TimeSpan.FromDays(settings.RetentionDays),
                 shared: true,
                 flushToDiskInterval: TimeSpan.FromSeconds(1));
 
@@ -67,6 +102,33 @@ public static class SerilogLogging
         }
 
         return configuration.CreateLogger();
+    }
+
+    private static void StartSizeCap(string logDirectory, long maxTotalSizeMb)
+    {
+        var old = Interlocked.Exchange(ref _capTimer, null);
+        old?.Dispose();
+        if (maxTotalSizeMb <= 0)
+        {
+            return;
+        }
+
+        var maxBytes = maxTotalSizeMb * 1024 * 1024;
+        _capTimer = new Timer(
+            _ =>
+            {
+                try
+                {
+                    LogSizeCap.Enforce(logDirectory, maxBytes);
+                }
+                catch
+                {
+                    // Housekeeping must never take the host down.
+                }
+            },
+            null,
+            TimeSpan.FromSeconds(5),
+            TimeSpan.FromHours(1));
     }
 
     public static LogLevel GetMinimumLevel(string? configured)

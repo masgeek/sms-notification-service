@@ -40,16 +40,12 @@ if (!string.IsNullOrWhiteSpace(baseUrl))
 
 var logDir = ConfigPathResolver.GetLogDir();
 
-var svcOptions = builder.Configuration.GetSection(SmsServiceOptions.SectionName)
-    .Get<SmsServiceOptions>() ?? new();
-
 SerilogLogging.Configure(
     builder.Logging,
     "Sms",
     environment,
     logDir,
-    svcOptions.LogRetentionDays,
-    svcOptions.MaxLogFileSizeMb,
+    LogSettings.Resolve(key => builder.Configuration[key], SmsServiceOptions.SectionName),
     SerilogLogging.GetMinimumLevel(builder.Configuration["Logging:LogLevel:Default"]));
 var logger = Log.ForContext<Program>();
 logger.Information("[App] FeeSyncer.Sms starting (Environment: {Environment})", environment);
