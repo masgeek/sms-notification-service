@@ -185,6 +185,7 @@ when it is missing). Changes take effect when a service restarts.
     "RetentionDays": 7,
     "MaxFileSizeMb": 10,
     "MaxTotalSizeMb": 500,
+    "MaxFileCount": 60,
     "RollingInterval": "Day"
   }
 }
@@ -195,6 +196,7 @@ when it is missing). Changes take effect when a service restarts.
 | `RetentionDays` | 7 (Updater 14) | Days to keep files, 1-365. Older files are deleted. |
 | `MaxFileSizeMb` | 10 | A file rolls to a new one at this size, 1-1024. |
 | `MaxTotalSizeMb` | 500 | Cap for the whole log folder. The oldest files are deleted first, hourly, and the newest file of each process is kept. `0` turns the cap off. |
+| `MaxFileCount` | 60 | Most rolled files kept per process (Sms, Agent, ...), the oldest deleted first, 0-10000. `0` means no limit. |
 | `RollingInterval` | `Day` | `Hour`, `Day`, `Month`, `Year` or `Infinite`. |
 
 Precedence, lowest to highest: built-in defaults, `logsettings.json`, the

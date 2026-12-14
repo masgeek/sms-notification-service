@@ -33,6 +33,9 @@ public sealed record LogSettings
     /// <summary>Size at which a file rolls over inside its interval, in MB (1-1024).</summary>
     public long MaxFileSizeMb { get; init; } = 10;
 
+    /// <summary>Most rolled files kept per process (Sms, Agent, ...); the oldest are deleted first. 0 means no limit.</summary>
+    public int MaxFileCount { get; init; } = 60;
+
     /// <summary>Cap for the whole log folder in MB; the oldest files are deleted first. 0 turns the cap off.</summary>
     public long MaxTotalSizeMb { get; init; } = 500;
 
@@ -43,6 +46,7 @@ public sealed record LogSettings
     {
         RetentionDays = Math.Clamp(RetentionDays, 1, 365),
         MaxFileSizeMb = Math.Clamp(MaxFileSizeMb, 1, 1024),
+        MaxFileCount = Math.Clamp(MaxFileCount, 0, 10_000),
         MaxTotalSizeMb = Math.Clamp(MaxTotalSizeMb, 0, 1024 * 1024),
         RollingInterval = AllowedIntervals.Contains(RollingInterval) ? RollingInterval : RollingInterval.Day,
     };
@@ -84,6 +88,7 @@ public sealed record LogSettings
     {
         RetentionDays = ParseInt(get($"{SectionName}:RetentionDays"), current.RetentionDays),
         MaxFileSizeMb = ParseLong(get($"{SectionName}:MaxFileSizeMb"), current.MaxFileSizeMb),
+        MaxFileCount = ParseInt(get($"{SectionName}:MaxFileCount"), current.MaxFileCount),
         MaxTotalSizeMb = ParseLong(get($"{SectionName}:MaxTotalSizeMb"), current.MaxTotalSizeMb),
         RollingInterval = ParseInterval(get($"{SectionName}:RollingInterval"), current.RollingInterval),
     };

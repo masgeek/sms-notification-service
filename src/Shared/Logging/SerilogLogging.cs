@@ -91,7 +91,7 @@ public static class SerilogLogging
                 rollingInterval: settings.RollingInterval,
                 fileSizeLimitBytes: settings.MaxFileSizeMb * 1024 * 1024,
                 rollOnFileSizeLimit: true,
-                retainedFileCountLimit: null,
+                retainedFileCountLimit: settings.MaxFileCount > 0 ? settings.MaxFileCount : null,
                 retainedFileTimeLimit: TimeSpan.FromDays(settings.RetentionDays),
                 shared: true,
                 flushToDiskInterval: TimeSpan.FromSeconds(1));

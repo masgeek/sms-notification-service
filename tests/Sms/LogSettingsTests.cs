@@ -34,6 +34,7 @@ public sealed class LogSettingsTests : IDisposable
         settings.RetentionDays.Should().Be(7);
         settings.MaxFileSizeMb.Should().Be(10);
         settings.MaxTotalSizeMb.Should().Be(500);
+        settings.MaxFileCount.Should().Be(60);
         settings.RollingInterval.Should().Be(RollingInterval.Day);
     }
 
@@ -52,7 +53,7 @@ public sealed class LogSettingsTests : IDisposable
     public void Global_file_overrides_defaults_for_every_setting()
     {
         var file = WriteGlobal("""
-            { "Log": { "RetentionDays": 30, "MaxFileSizeMb": 25, "MaxTotalSizeMb": 2048, "RollingInterval": "Hour" } }
+            { "Log": { "RetentionDays": 30, "MaxFileSizeMb": 25, "MaxTotalSizeMb": 2048, "MaxFileCount": 120, "RollingInterval": "Hour" } }
             """);
 
         var settings = LogSettings.Resolve(Config(), defaults: new LogSettings { RetentionDays = 14 }, globalFile: file);
@@ -60,6 +61,7 @@ public sealed class LogSettingsTests : IDisposable
         settings.RetentionDays.Should().Be(30);
         settings.MaxFileSizeMb.Should().Be(25);
         settings.MaxTotalSizeMb.Should().Be(2048);
+        settings.MaxFileCount.Should().Be(120);
         settings.RollingInterval.Should().Be(RollingInterval.Hour);
     }
 
@@ -117,6 +119,18 @@ public sealed class LogSettingsTests : IDisposable
 
         settings.MaxFileSizeMb.Should().Be(1024);
         settings.MaxTotalSizeMb.Should().Be(0);
+    }
+
+    [Theory]
+    [InlineData("0", 0)]
+    [InlineData("-3", 0)]
+    [InlineData("15", 15)]
+    [InlineData("99999", 10_000)]
+    public void File_count_is_clamped_and_zero_means_no_limit(string configured, int expected)
+    {
+        var settings = LogSettings.Resolve(Config(("Log:MaxFileCount", configured)), globalFile: Path.Combine(_dir, "missing.json"));
+
+        settings.MaxFileCount.Should().Be(expected);
     }
 
     [Theory]
